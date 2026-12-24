@@ -10,6 +10,7 @@ page = st.navigation([
     P("company", "Company files", "folder_open", "A company's accounts, valuation and people, and the reports you add for the assistant."),
     P("screener", "All stocks", "table_rows", "Forecast ranges for every modelled NSE stock. Filter, sort and download."),
     P("accuracy", "Accuracy", "fact_check", "How the models did against real prices, including Nov-Dec 2026."),
+    P("diary", "Diary", "menu_book", "Forecasts saved before their date, then scored against real prices."),
     P("assistant", "Assistant", "chat", "Ask about a stock, its forecast or its past problems."),
 ])
 ui.sidebar()

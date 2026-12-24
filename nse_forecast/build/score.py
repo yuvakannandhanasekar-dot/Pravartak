@@ -14,8 +14,9 @@ def load(name):
     d = pd.concat([pd.read_parquet(f) for f in sorted((DATA / "raw").glob(name))], ignore_index=True); d["origin"] = d.origin.astype("datetime64[ns]"); return d
 
 
-def main():
-    b, m = load("bt[0-9].parquet").dropna(), load("mlbt[0-9].parquet"); m = m[m.model == "ML no macro"].drop_duplicates(KEY).set_index(KEY)
+def blended(b, m):
+    """Every model's percentiles as log moves, and the blend of them, for the same stocks and dates."""
+    m = m[m.model == "ML no macro"].drop_duplicates(KEY).set_index(KEY)
     base = b[b.model == "GBM"][[*KEY, "s0", "actual"]].reset_index(drop=True); ix = pd.MultiIndex.from_frame(base[KEY]); s0 = base.s0.to_numpy()[:, None]; z = norm.ppf(GRID / 100); X = {}
     for k, g in b.groupby("model"):
         X[k] = np.log(g.set_index(KEY).reindex(ix)[QC].to_numpy() / s0)
@@ -24,6 +25,11 @@ def main():
     ok = np.all([np.isfinite(v).all(1) for v in X.values()], axis=0); base = base[ok].reset_index(drop=True); X = {k: v[ok] for k, v in X.items()}; s0 = s0[ok]
     X["Previous average"] = np.concatenate([X[k] for k in CLASSIC], 1)
     n = round(HYBRID_WEIGHT * len(STAT) / (1 - HYBRID_WEIGHT)); P = np.concatenate([X[k] for k in STAT] + [X["Hybrid"]] * n, 1); md = np.median(P, 1, keepdims=True); X["Average of all"] = md + WIDEN * (P - md)
+    return base, X
+
+
+def main():
+    base, X = blended(load("bt[0-9].parquet").dropna(), load("mlbt[0-9].parquet")); s0 = base.s0.to_numpy()[:, None]
     out = [base.assign(model="No change", median=base.s0, p10=np.nan, p90=np.nan)]
     for k, v in X.items():
         q = np.exp(np.percentile(v, [10, 50, 90], axis=1, method="hazen")) * s0[:, 0]; out.append(base.assign(model=k, median=q[1], p10=q[0], p90=q[2]))

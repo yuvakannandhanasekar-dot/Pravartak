@@ -4,7 +4,8 @@ import json, math, re
 from collections import Counter
 from functools import lru_cache
 import numpy as np
-from core import advanced, company, data, events as E, models as M, planner, service as S, files
+import pandas as pd
+from core import advanced, company, data, diary, events as E, models as M, planner, service as S, files
 
 NAMES = M.MODELS
 BLEND = "Average of all"
@@ -221,7 +222,7 @@ def gap(t):
 def reduce(t):
     a = [_acc(d).loc["No change", "Typical error %"] for d in (21, 63, 126)]
     return (f"Errors can be reduced but not removed:\n\n- **Forecast a shorter period.** Even assuming no change, the typical error grows from {a[0]:.0f}% at one month to {a[2]:.0f}% at six months.\n- **Start from the latest price** and rerun often.\n"
-            "- **Look at calmer stocks**, using yearly volatility on the All stocks page.\n- **Use the range**, not the single price.\n\nAdding GARCH, regimes and machine learning helped a little. Tuning harder on the same prices would mostly fit noise. New kinds of data, such as results dates or analyst estimates, might help but are untested here.")
+            "- **Look at calmer stocks**, using yearly volatility on the All stocks page.\n- **Use the range**, not the single price.\n\nAdding GARCH, regimes and machine learning helped a little. A more cautious middle price and resized ranges were tested and did not help. Tuning harder on the same prices would mostly fit noise. New kinds of data, such as results dates or analyst estimates, might help but are untested here.")
 
 
 def dataset(t):
@@ -371,6 +372,25 @@ def company_accounts(t):
             "You can add your own PDF reports for any company on the **Company files** page, and the assistant will search them. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because yearly accounts did not make past forecasts more accurate.")
 
 
+def diary_answer(t):
+    d = diary.entries(); R = diary.results(d); w = d[d.status == "waiting"]; n = int((d.status == "scored").sum())
+    out = ("**The Diary writes forecasts down before their date arrives and later scores them once against the real price.** A saved forecast is never changed, so nobody can tune the model to it.\n\n"
+           f"- **Waiting for a score:** {len(w):,} forecasts" + (f", the earliest for {w.target.min():%d %B %Y}" if len(w) else "") + f"\n- **Scored so far:** {n:,}\n\n")
+    if len(R):
+        out += "| Set | Length | Scored | Separate dates | Typical error | Error, no change | Real price in range |\n|---|---|---|---|---|---|---|\n" + "\n".join(
+            f"| {'Every stock' if r.set == 'start' else 'Your forecasts'} | {r.length} | {r.forecasts:,} | {r.dates} | {r.error:.1f}% | {r.no_change:.1f}% | {r.inside:.0f}% |" for r in R.itertuples()) + "\n\nStocks move together, so results from only a few dates can be luck.\n\n"
+    return out + "One batch covers every modelled stock. Forecasts you look at on the Forecast page are added, except those with a what-if event. When dates have passed, open the **Diary** page and press the score button. The diary does not make predictions better. It shows how good they are."
+
+
+def cautious(t):
+    c = json.loads((data.DATA / "calibration_test.json").read_text()); w = c["63"]["all_dates"]
+    return (f"**Two corrections were tested and neither helped, so the forecasts were left as they are.** The test used a date every quarter since 2015. Settings were chosen on {c['tune_dates']} dates up to June 2024 and checked on {c['check_dates']} later ones.\n\n"
+            "- **More cautious middle price:** the older dates gave no support for pulling it towards today's price.\n- **Resized ranges:** adjusting them by length and by how jumpy a stock is made them worse on the later dates.\n\n"
+            "| Forecast length | Error, blend | Error, no change | Real price inside the range |\n|---|---|---|---|\n" +
+            "\n".join(f"| {l} | {c[d]['all_dates']['error']:.1f}% | {c[d]['all_dates']['error_no_change']:.1f}% | {c[d]['all_dates']['inside']:.0f}% |" for d, l in (("21", "1 month"), ("63", "3 months"), ("126", "6 months"))) +
+            f"\n\nThe blend and *no change* are about level. Ranges fail together when the whole market jumps: from {pd.Timestamp(w['worst_date']):%d %B %Y}, only {w['worst_inside']:.0f}% of stocks stayed inside their three-month range.")
+
+
 def annual_reports(t):
     q = json.loads((data.DATA / "accounts_test.json").read_text())
     return ("**Annual reports do not change the predicted prices, because yearly results did not make past forecasts more accurate.** The app tested profit, sales growth, margins, return on equity, debt, cash flow and valuation, using only results already public on each past date:\n\n"
@@ -384,6 +404,8 @@ def annual_reports(t):
 TOPICS = [
     ("The supplied files", supplied_files, "which files does the app use; which files were used; which documents does the app use; what files do you have; what files were added supplied uploaded; how do the files reports pdfs change affect the forecast prediction model; rag retrieval search documents; do analyst broker targets change the forecast model"),
     ("Company accounts and reports", company_accounts, "which company accounts does the app have; where do the revenue profit debt figures come from; how do i add upload a pdf report for another company; do the accounts fundamentals change affect the forecast prediction"),
+    ("The forecast diary", diary_answer, "what is the forecast diary; how does the diary work; diary results score scored so far; are my forecasts saved recorded; when are saved forecasts scored; track record of saved forecasts"),
+    ("Cautious prices and resized ranges", cautious, "was a more cautious middle price tested; were resized ranges tested; do resized ranges help; does resizing the range help; calibration test; shrink middle price towards today"),
     ("Annual reports and forecasts", annual_reports, "are annual reports used in the forecast prediction; do annual reports yearly results improve forecasts; nse annual report investor relations; why are annual reports not used"),
     ("How the models work", overview, "how does the model work; how do the models work; what is this model; explain the model; what method algorithm technique approach is used; how is the price predicted calculated computed; which models are used; how do you predict forecast prices; logic behind the prediction; math maths mathematics behind this"),
     ("GBM", gbm, "gbm geometric brownian motion; formula equation gbm"),
@@ -418,7 +440,7 @@ TOPICS = [
     ("Stocks covered", coverage, "how many stocks companies covered; which stocks are missing not available; can't find a stock; nifty index options futures sme crypto mutual funds supported; bse; ipo new listing"),
     ("Cleaning the data", cleaning, "clean cleaning data errors outliers; bad ticks; wrong prices; missing values; splits demerger handled"),
     ("Dividends and splits", dividends, "dividend dividends bonus split adjusted; total return"),
-    ("How far ahead", horizon, "how far ahead can it predict; maximum max period horizon limit; two years 5 years 10 years; intraday hourly minute today; holidays weekends trading days; long term"),
+    ("How far ahead", horizon, "how far into the future can the model predict; how far ahead can it predict; maximum max period horizon limit; two years 5 years 10 years; intraday hourly minute today; holidays weekends trading days; long term"),
     ("Adding an event", scenario, "add a possible event scenario; event strength; how does the event change the forecast; what if war fraud happens; stress test"),
     ("Event percentages", event_pct, "how is the drift percentage of events problems calculated; event impact percent method; past cases own cases meaning; event study; cause caused"),
     ("Sudden moves", shocks, "how are shocks spikes detected found; sudden moves; what counts as a shock; anomaly detection"),
@@ -497,7 +519,8 @@ MODEL_WORDS = re.compile(r"\b(garch|regimes?|hybrid|markov|hmm|lightgbm|xgboost|
 
 
 # questions made only of common words, which word matching cannot tell apart
-RULES = [(r"should i (buy|sell|hold|invest)|\b(investment|financial) advice\b|good (time to|investment|buy)|worth buying", advice),
+RULES = [(r"\b(forecast|prediction) diary\b|\b(the|my|your|this) diary\b|\bdiary\b.*\b(work|scor\w*|result\w*|say)\b", diary_answer),
+         (r"should i (buy|sell|hold|invest)|\b(investment|financial) advice\b|good (time to|investment|buy)|worth buying", advice),
          (r"^\W*(thanks?|thank you|ok(ay)?|great|cool|nice)\b.{0,12}$", welcome),
          (r"\bportfolio\b|\bbasket\b", portfolio),
          (r"\b(nifty|sensex|index|indices|options|futures|crypto|bitcoin|mutual funds?)\b.*\b(predict|forecast)|\b(predict|forecast)\w*\b.*\b(nifty|sensex|index|indices|options|futures|crypto|bitcoin|mutual funds?)\b|\bstocks?\b.*(not in the list|missing|not listed)|can.?t find", coverage),
@@ -510,7 +533,7 @@ RULES = [(r"should i (buy|sell|hold|invest)|\b(investment|financial) advice\b|go
          (r"who (made|built|created) (you|this)", assistant),
          (r"\b(which|what)\b.*\bmodels?\b.*\b(best|better|should|follow|prefer|trust|most|worst|least)|\b(best|worst|better|most accurate)\b.*\bmodels?\b", best_model),
          (r"\bmodels?\b.*\b(same|similar|alike)\b|\bwhy (five|5)\b", differences),
-         (r"\bhow (do|can|should|to)\b.*\buse (this|the|it|your)\b|what can (you|this|i) (do|ask)|\bhelp\b", usage),
+         (r"\bhow (do|can|should|to)\b.*\buse (this|the|it|your)\b|what can (you|this|i) (do|ask)|^\W*(please )?help\b|\b(need|want|get|some) help\b|\bhelp (me|page|menu)\b", usage),
          (r"\b(who|what) are you\b|are you (an? )?(ai|bot|claude|human|chatgpt|real)", assistant),
          (r"^\W*(hi|hello|hey|namaste|good (morning|evening|afternoon))\b\W*$", usage)]
 

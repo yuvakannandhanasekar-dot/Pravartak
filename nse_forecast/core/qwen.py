@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json, re, time, urllib.error, urllib.request
 import pandas as pd
-from core import assistant as A, company, files, record
+from core import assistant as A, company, files, knowledge as K, record
 
 BASE = "http://127.0.0.1:11434"      # this computer only
 ROUNDS = 8
@@ -164,8 +164,11 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
     if k := known(q, pd.Timestamp(today), sel[1] if sel else None):
         on_step(k[0], k[1]); msgs[-1]["content"] += "\n\nRecorded facts, already looked up. Answer from these:\n" + json.dumps(k[2], ensure_ascii=False)
     named = A._about(q, sel[1] if sel else None) or next((h for m in reversed(old) if m["role"] == "user" and (h := A._named(m["content"].split("\n(Stock selected")[0], everyone=True))), None) or ([sel[1]] if sel else [])
-    r = company.rank_question(q); doc = not r and files.has(named[0] if named else None) and not files.APP.search(q)
-    if doc:
+    r = company.rank_question(q); own = bool(re.search(r"\bdiary\b", q, re.I)) and not r; doc = not own and not r and files.has(named[0] if named else None) and not files.APP.search(q)
+    if own:      # the diary is easily confused with the older backtests
+        on_step("model_facts", {}); looked_up = True
+        msgs[-1]["content"] += "\n\nThe forecast diary, already looked up. Answer from this only. Past backtests and November 2026 scores are not diary results, so leave them out:\n" + K.diary_answer(None)
+    elif doc:
         msgs[-1]["content"] += "\n\n" + files.STOP
         if files.relevant(q):      # the best passages are found here, so that the search is not left to a small model
             on_step("company_files", {}); msgs[-1]["content"] += "\n\nPassages from the supplied HDFC Bank files, already looked up. Answer from these and name the source and date. If they do not answer the question, say the files do not cover it. Copy figures exactly and do not calculate new ones:\n" + json.dumps(files.lookup(q), ensure_ascii=False); looked_up = True

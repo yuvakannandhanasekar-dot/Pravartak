@@ -173,3 +173,9 @@ def test_selected_stock_is_only_mentioned_when_none_is_named(ollama):
 def test_everyday_words_are_not_companies(q):
     from core import assistant as A
     assert A._named(q, everyone=True) == []
+
+
+def test_diary_questions_get_the_diary_and_not_the_backtest(ollama):
+    ollama["replies"] = [[*say("Nothing is scored yet."), END]]
+    Q.ask("qwen3.5:9b", [{"role": "user", "content": "How has the diary scored so far?"}], "2026-12-24", lambda n, a: None, lambda t: None)
+    assert "The forecast diary, already looked up" in ollama["seen"][0]["messages"][-1]["content"]

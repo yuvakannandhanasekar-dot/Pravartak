@@ -3,7 +3,7 @@
 Forecast ranges for 2,308 NSE stocks, a profit planner, a record of past problems and their measured price effect, and a chat assistant.
 The models learn only from daily closes up to **30 October 2026**.
 
-**The blend does not predict the price better than assuming it stays the same** (see the Accuracy page). The ranges are the useful part. This is for learning, not investment advice.
+**The blend does not predict the price better than assuming it stays the same** (see the Accuracy page). The ranges are the useful part. Pulling the middle price towards today's price and resizing the ranges were tested on 46 quarterly dates and not adopted, because neither held up on later dates (`build/calibration_test.py`, results in `data/calibration_test.json`). This is for learning, not investment advice.
 
 ## Run
 
@@ -35,6 +35,10 @@ You can also paste a key under Connection on the Assistant page; it stays in mem
 
 PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. Scanned PDFs without text are refused.
 
+## Forecast diary
+
+`core/diary.py` keeps two sets apart. `data/diary_start.parquet` holds the 30 October forecasts of every modelled stock for the dates still ahead when it was locked on 24 December 2026. It is in git, so its history shows it was not changed. Forecasts viewed on the Forecast page go to `data/diary/mine.jsonl`, and scores to `data/diary/scores.jsonl`, both outside git. Prices fetched for scoring never reach the models.
+
 ## Pages
 
 | Page | What it does |
@@ -42,6 +46,7 @@ PDF reports for any company can be added on the Company files page. Their text i
 | Forecast | Closing price on a date or after a duration, from GBM, ABM, Heston, Merton, ARIMA, GARCH, regime switching and a machine-learning hybrid, plus a weighted blend, with an optional event |
 | Profit planner | Net profit or loss after charges for buying now or later, and the models' best days |
 | Events and drivers | Live economy moves, headlines, average drift per kind of event, past events and shocks |
+| Diary | Forecasts saved before their date, then scored against real prices |
 | Company files | A company's accounts, valuation and people, and PDF reports you add for the assistant |
 | All stocks | Every stock's forecast, filterable and downloadable |
 | Accuracy | Backtest and the unseen November 2026 result |

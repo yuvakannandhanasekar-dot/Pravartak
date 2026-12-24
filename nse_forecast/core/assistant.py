@@ -298,7 +298,7 @@ def _wrap():
 
     @beta_tool(name="model_facts")
     def t10(question: str, symbol: str = "") -> str:
-        """How this app and its models work: formulas, settings, data, testing, accuracy, assumptions, limits, events, charges and pages.
+        """How this app and its models work: formulas, settings, data, testing, accuracy, the forecast diary and its scores, assumptions, limits, events, charges and pages.
 
         Args:
             question: What to look up, in plain words.

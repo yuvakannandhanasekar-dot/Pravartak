@@ -39,6 +39,17 @@ u, g = n["unseen"], n["hybrid_macro"]["63"]
 st.write(f"**In November 2026, a month nobody tuned on, the new blend was not better:** its error was {u['new']['error']:.1f}% against {u['previous']['error']:.1f}% before, and its combined score was {100*(u['new']['score']/u['previous']['score']-1):+.0f}% (lower is better). "
          f"Adding macro features to the hybrid made it worse, with a three-month error of {g['with']:.1f}% against {g['without']:.1f}% without them, so the app leaves them out.")
 
+st.subheader("Would a more cautious price or resized ranges help?")
+c = json.loads((data.DATA / "calibration_test.json").read_text()); L = (("21", "1 month"), ("63", "3 months"), ("126", "6 months"))
+st.write(f"**No, so the forecasts were left as they are.** This larger test used a date every quarter since 2015. Settings were chosen on {c['tune_dates']} dates up to June 2024, then checked on {c['check_dates']} later ones. "
+         "The older dates gave no support for pulling the middle price towards today's price. Resizing the ranges made them worse on the later dates.")
+st.dataframe([{"Forecast length": l, "Ranges now": c[d]["now"]["check"]["range_loss"], "Ranges resized": c[d]["ranges_by_stock"]["check"]["range_loss"], "Error, blend": c[d]["all_dates"]["error"], "Error, no change": c[d]["all_dates"]["error_no_change"], "In range": c[d]["all_dates"]["inside"]} for d, l in L],
+             hide_index=True, alt="Range scores before and after resizing, and the blend against no change on all quarterly dates", column_config={
+                 **{k: st.column_config.NumberColumn(format="%.2f", help="Penalty for ranges that are too wide or that miss. Lower is better. Later dates only.") for k in ("Ranges now", "Ranges resized")},
+                 **{k: st.column_config.NumberColumn(format="%.1f%%", help="Typical error on all quarterly dates.") for k in ("Error, blend", "Error, no change")}, "In range": st.column_config.NumberColumn(format="%.0f%%", help="All quarterly dates. Ideal is 80%.")})
+w = c["63"]["all_dates"]
+st.caption(f"Ranges fail together when the whole market jumps. From {data.pd.Timestamp(w['worst_date']):%d %B %Y}, only {w['worst_inside']:.0f}% of stocks stayed inside their three-month range. Only stocks still listed today are included.")
+
 st.subheader("Do industry trends help?")
 q = json.loads((data.DATA / "trend_test.json").read_text())
 z = q["10 months->63"]

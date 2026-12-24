@@ -19,7 +19,7 @@ def open_page(p):
     return a.switch_page(f"app_pages/{p}.py").run()
 
 
-@pytest.mark.parametrize("p", ["forecast", "planner", "events", "company", "screener", "accuracy", "assistant"])
+@pytest.mark.parametrize("p", ["forecast", "planner", "events", "company", "screener", "accuracy", "diary", "assistant"])
 def test_page_opens(p):
     a = open_page(p)
     assert not a.exception, [e.message for e in a.exception]

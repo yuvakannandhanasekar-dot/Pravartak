@@ -12,3 +12,5 @@ data/profiles.parquet
 data/fundamentals.parquet
 # holds figures copied from broker reports
 build/hdfc_files.py
+# your own diary entries and scores
+data/diary/

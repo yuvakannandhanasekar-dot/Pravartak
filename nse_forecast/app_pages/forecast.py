@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import ui
-from core import data, files, service as S
+from core import data, diary, files, service as S
 from core.advanced import STATES
 from core.models import LABELS, summary
 
@@ -39,6 +39,13 @@ with st.container(horizontal=True):
     st.metric(f"Predicted close, {day:%d %b %Y}", ui.rs(A["Predicted close"], 2), f"{A['Change %']:+.1f}%", border=True, help="Middle of the weighted blend of all models.")
     st.metric("Likely range (8 in 10)", f"{ui.rs(A['Low (10%)'])} to {ui.rs(A['High (90%)'])}", border=True)
     st.metric("Chance of a higher price", f"{A['Chance of rise %']:.0f}%", border=True)
+
+if sc is None and day.date() > ui.today():      # what-if events are not forecasts, and a past day proves nothing
+    try:
+        diary.save(t, d0, price, day, A["Low (10%)"], A["Predicted close"], A["High (90%)"], A["Chance of rise %"] / 100, bool(view) and use)
+        st.caption(":material/menu_book: Saved in the Diary, to be scored after that date.")
+    except OSError:
+        st.caption("This forecast could not be saved in the Diary.")
 
 s = summary(r["all"])
 F = pd.DataFrame({"Date": r["dates"].astype("datetime64[ns]"), "low": s.p10, "mid": s["median"], "high": s.p90})
