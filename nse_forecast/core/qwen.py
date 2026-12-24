@@ -159,7 +159,7 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
         old.pop(0)
     msgs = [{"role": "system", "content": A.SYSTEM + EXTRA}, *old, {"role": "user", "content": f"(Today is {today}.)\n{history[-1]['content']}"}]
     q = history[-1]["content"].split("\n(Stock selected")[0]; sel = re.search(r"\(Stock selected in the app: .*, (\S+\.NS)\)", history[-1]["content"])
-    if sel and A._about(q, sel[1]):      # the question names its own company, so the one selected in the app only misleads
+    if sel and A._about(q, sel[1]) and sel[1] not in A._several(q, sel[1]):      # the question names its own company, so the one selected in the app only misleads
         msgs[-1]["content"] = msgs[-1]["content"].split("\n(Stock selected in the app")[0]
     if k := known(q, pd.Timestamp(today), sel[1] if sel else None):
         on_step(k[0], k[1]); msgs[-1]["content"] += "\n\nRecorded facts, already looked up. Answer from these:\n" + json.dumps(k[2], ensure_ascii=False)

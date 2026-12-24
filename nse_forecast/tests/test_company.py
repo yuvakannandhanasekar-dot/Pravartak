@@ -79,6 +79,12 @@ def test_side_by_side_is_in_order():
     assert "Side by side" in A.offline("compare the profit of TCS and Infosys", NOW, "ITC.NS")[0]
 
 
+def test_its_means_the_selected_stock():
+    assert A._several("How has its profit changed, and how does it compare with Infosys?", "TCS.NS") == ["TCS.NS", "INFY.NS"] and A._several("is it cheaper than Wipro", "HDFCBANK.NS") == ["HDFCBANK.NS", "WIPRO.NS"]
+    assert A._several("what does Infosys do and is it profitable", "TCS.NS") == ["INFY.NS"]
+    a = A.offline("how does its profit compare with Infosys", NOW, "TCS.NS")[0]; assert "Tata Consultancy" in a and "Infosys" in a
+
+
 def test_missing_facts_are_admitted():
     assert "does not give bad loans" in C.lookup("SBIN.NS", "gross npa")["note"]
 

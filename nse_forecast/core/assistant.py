@@ -560,9 +560,10 @@ def _about(q: str, last: str | None) -> list[str]:
 def _several(q: str, last: str | None, most: int = 3) -> list[str]:
     """Every company a question names, for comparisons: the best match in each part of the sentence."""
     every = _about(q, last)
-    if len(every) < 2: return every
+    own = [last] if last and every and last not in every and re.search(r"\b(it|its|this (stock|company|bank|one)|the (selected|same) (stock|company))\b", q, re.I) and re.search(r"compar|\bvs\b|versus|\bthan\b|against|better|worse|higher|lower|\bor\b", q, re.I) else []      # "how does its profit compare with ..." is also about the stock on screen
+    if len(every) < 2: return own + every
     out = [h[0] for s in re.split(r"\band\b|\bor\b|\bvs\b\.?|\bversus\b|\bthan\b|\bwith\b|\bto\b|\bagainst\b|,|&(?=\s)", q, flags=re.I) if (h := _named(s, everyone=True)) and h[0] in every]
-    return list(dict.fromkeys(out))[:most] or every[:1]
+    return (own + (list(dict.fromkeys(out)) or every[:1]))[:most]
 
 
 def _unsure(q: str) -> str:
