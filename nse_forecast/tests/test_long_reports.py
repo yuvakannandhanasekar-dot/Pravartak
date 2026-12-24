@@ -89,3 +89,16 @@ def test_the_server_accepts_files_as_large_as_the_page_says():
     import tomllib
     from pathlib import Path
     c = tomllib.loads((Path(files.__file__).parents[1] / ".streamlit" / "config.toml").read_text(encoding="utf-8")); assert c["server"]["maxUploadSize"] == files.MAX_MB
+
+
+@pytest.mark.skipif(not files.has(files.TICKER), reason="the supplied files are not in this copy")
+def test_long_reports_do_not_crowd_out_the_supplied_files(added):
+    q = "Is there any lawsuit against HDFC Bank?"; before = [p["id"] for p in files.search(q)]
+    r = files.add(files.TICKER, book(400, {200: "A lawsuit against the exchange was heard, and a second lawsuit against its members was closed."}), "Exchange report", "2026-10-01")
+    try:
+        after = files.search(q); assert [p["id"] for p in after][:len(before)] == before and any(p["file"] == r["id"] for p in after)
+    finally: files.remove(files.TICKER, r["id"])
+
+
+def test_an_old_company_name_beats_the_open_stock_report(added):
+    assert A._about("score sheet of zomato on 5 may 2022", "TCS.NS")[0] == "ETERNAL.NS"

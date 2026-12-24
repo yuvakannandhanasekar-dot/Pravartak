@@ -33,11 +33,11 @@ def evaluate(paths: np.ndarray, buy_i: int, sell_i: int, qty: int, costs: Costs,
     """Buy at day index buy_i (or at a known price), sell at sell_i, on every path."""
     bp = np.full(len(paths), buy_price) if buy_price else paths[:, buy_i]
     pl = net_profit(bp, paths[:, sell_i], qty, costs)
-    q = np.percentile(pl, [10, 50, 90])
+    q = np.percentile(pl, [10, 50, 90]); mid = float(pl[(pl >= q[0]) & (pl <= q[2])].mean())      # the average once the best and worst tenth are set aside
     cost = float(np.median(bp) * qty)
     return {"buy_price": float(np.median(bp)), "sell_price": float(np.median(paths[:, sell_i])), "invested": cost,
             "p10": float(q[0]), "median": float(q[1]), "p90": float(q[2]), "p_profit": float((pl > 0).mean()),
-            "return_pct": 100 * float(q[1]) / cost,
+            "mean80": mid, "mean80_pct": 100 * mid / cost, "return_pct": 100 * float(q[1]) / cost,
             "charges": float(costs.buy(cost) + costs.sell(np.median(paths[:, sell_i]) * qty))}
 
 

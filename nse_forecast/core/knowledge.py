@@ -285,7 +285,7 @@ def news_use(t):
 
 def profit(t):
     c = planner.Costs()
-    return (f"The planner takes each simulated future and works out: sale value − purchase cost − charges. It shows the middle result and the 1-in-10 bad and good cases. Default charges are securities transaction tax {c.stt_pct}% each side, stamp duty {c.stamp_pct}% on buying, "
+    return (f"The planner takes each simulated future and works out: sale value − purchase cost − charges. It shows the middle result, the 1-in-10 bad and good cases, and the average result across the 8 in 10 outcomes between them. Default charges are securities transaction tax {c.stt_pct}% each side, stamp duty {c.stamp_pct}% on buying, "
             f"exchange fees {c.exchange_pct}%, GST {c.gst_pct:.0f}% on fees and ₹{c.dp_rs} per sale, with no brokerage. You can edit the main ones. Capital gains tax is not included.")
 
 

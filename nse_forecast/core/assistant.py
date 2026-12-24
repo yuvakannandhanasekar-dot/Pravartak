@@ -85,7 +85,7 @@ def plan_trade(symbol: str, quantity: int, buy_date: str, sell_date: str) -> dic
     c = planner.Costs(); e = planner.evaluate(x, b, s, int(quantity), c)
     bs, bb = planner.best_sell(x, b, int(quantity), c), planner.best_buy(x, 0, s)
     return {"symbol": t, "buy_date": str(D[b].date()), "sell_date": str(D[s].date()), "buy_price": _r(e["buy_price"]), "invested": _r(e["invested"], 0),
-            "typical_net_profit": _r(e["median"], 0), "bad_case_10pct": _r(e["p10"], 0), "good_case_90pct": _r(e["p90"], 0),
+            "typical_net_profit": _r(e["median"], 0), "average_net_profit_in_middle_8_of_10_outcomes": _r(e["mean80"], 0), "bad_case_10pct": _r(e["p10"], 0), "good_case_90pct": _r(e["p90"], 0),
             "chance_of_profit_pct": _r(100 * e["p_profit"], 0), "charges": _r(e["charges"], 0), "tax": "capital gains tax not included",
             "model_best_sell_day": str(D[bs["i"]].date()), "model_best_sell_typical_profit": _r(bs["median"], 0),
             "model_best_buy_day": str(D[bb["i"]].date()), "saving_from_waiting_pct": _r(bb["saving_pct"])}
@@ -556,7 +556,7 @@ def _about(q: str, last: str | None) -> list[str]:
     if n and files.has(last) and n[0] not in (files.TICKER, *files.GROUP) and n[0][:-3] not in q and files.asks(q) and not files.APP.search(q):
         n = _named(files.FUND.sub(" ", q), everyone=True)
     if n and last and last not in n and files.documents(last):      # a report's own words, such as "centre", also occur in company names
-        said = lambda t: t[:-3].lower() in q.lower() or data.companies().Name[t].split()[0].lower() in q.lower()
+        said = lambda t: t[:-3].lower() in q.lower() or any(a in q.lower() for a, x in S.ALIAS.items() if x == t) or data.companies().Name[t].split()[0].lower() in q.lower()
         if not any(map(said, n)) and (files.direct(q, last) or files.covers(q, last)): return []
     return n
 
@@ -697,7 +697,7 @@ def offline(q: str, today: pd.Timestamp, last_ticker: str | None = None) -> tupl
         if m := re.search(r"(\d[\d,]*)\s*(shares|stocks|units|qty)", ql) or re.search(r"(?:buy|bought|sell)\s+(\d[\d,]*)\b", ql):
             p = plan_trade(t, int(m[1].replace(",", "")), str(today.date()), str(end.date()))
             return (f"**{m[1]} shares of {name}, bought {p['buy_date']} and sold {p['sell_date']}**\n\n- Invested: ₹{p['invested']:,.0f}\n- Typical net result: {_pl(p['typical_net_profit'])}\n"
-                    f"- Bad case to good case (80% range): {_pl(p['bad_case_10pct'])} to {_pl(p['good_case_90pct'])}\n- Chance of any profit: {p['chance_of_profit_pct']:.0f}%\n\nCharges are included; capital gains tax is not."), t
+                    f"- Bad case to good case (80% range): {_pl(p['bad_case_10pct'])} to {_pl(p['good_case_90pct'])}\n- Average across those 8 in 10 outcomes: {_pl(p['average_net_profit_in_middle_8_of_10_outcomes'])}\n- Chance of any profit: {p['chance_of_profit_pct']:.0f}%\n\nCharges are included; capital gains tax is not."), t
         if re.search(r"best|better|when (should|to)|right time", ql):
             p = plan_trade(t, 1, str(today.date()), str(end.date()))
             return (f"For {name} up to {p['sell_date']}, the models' best day to buy is **{p['model_best_buy_day']}** and best day to sell is **{p['model_best_sell_day']}**. "

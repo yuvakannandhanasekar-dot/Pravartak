@@ -38,10 +38,12 @@ st.subheader(f"{qty:,} shares, bought {D[i]:%d %b %Y}, sold {D[j]:%d %b %Y}")
 with st.container(horizontal=True):
     st.metric("You pay" if bp else "Expected to pay", ui.rs(e["invested"]), f"{ui.rs(e['buy_price'], 2)} a share", delta_color="off", delta_arrow="off", border=True, height="stretch")
     st.metric("Typical net profit or loss", ui.rs(e["median"]), f"{e['return_pct']:+.1f}%", border=True, height="stretch", help="Middle outcome after charges, in the weighted blend of all models.")
-    st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), border=True, height="stretch", help="One outcome in ten is worse than this.")
-    st.metric("Good case (1 in 10)", ui.rs(e["p90"]), border=True, height="stretch", help="One outcome in ten is better than this.")
     st.metric("Chance of any profit", f"{100*e['p_profit']:.0f}%", border=True, height="stretch")
-st.caption(f"Charges of about {ui.rs(e['charges'])} are already taken off.")
+with st.container(horizontal=True):
+    st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), "or worse", delta_color="off", delta_arrow="off", border=True, height="stretch", help="One outcome in ten is worse than this.")
+    st.metric("Average, 8 in 10 case", ui.rs(e["mean80"]), f"{e['mean80_pct']:+.1f}%", border=True, height="stretch", help="Average net profit or loss after charges across the middle eight in ten outcomes. The best and worst tenth are left out. Real results can still fall outside.")
+    st.metric("Good case (1 in 10)", ui.rs(e["p90"]), "or better", delta_color="off", delta_arrow="off", border=True, height="stretch", help="One outcome in ten is better than this.")
+st.caption(f"In 8 of 10 simulations the result is between {ui.rs(e['p10'])} and {ui.rs(e['p90'])}. Charges of about {ui.rs(e['charges'])} are already taken off.")
 
 bs, bb = P.best_sell(X, i, qty, costs, bp), P.best_buy(X, 0, j)
 hit = P.target_hit(X, i, j, tgt, bp)
@@ -77,6 +79,6 @@ st.subheader("By model")
 T = pd.DataFrame([{"Model": m, **P.evaluate(x, i, j, qty, costs, bp)} for m, x in r["sims"].items()])
 T["p_profit"] *= 100
 rup = lambda l: st.column_config.NumberColumn(l, format="₹%,.0f")
-st.dataframe(T[["Model", "sell_price", "median", "p10", "p90", "p_profit"]], hide_index=True, alt="Profit or loss by model", column_config={
-    "sell_price": st.column_config.NumberColumn("Predicted sell price", format="₹%,.2f"), "median": rup("Typical net profit"), "p10": rup("Bad case"), "p90": rup("Good case"),
+st.dataframe(T[["Model", "sell_price", "median", "mean80", "p10", "p90", "p_profit"]], hide_index=True, alt="Profit or loss by model", column_config={
+    "sell_price": st.column_config.NumberColumn("Predicted sell price", format="₹%,.2f"), "median": rup("Typical net profit"), "mean80": rup("Average, 8 in 10 case"), "p10": rup("Bad case"), "p90": rup("Good case"),
     "p_profit": st.column_config.NumberColumn("Chance of profit", format="%.0f%%")})

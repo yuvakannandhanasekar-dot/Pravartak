@@ -3,7 +3,7 @@
 Reports can be added for any company. HDFC Bank's six came first and were checked by hand. Nothing dated after 30 October 2026 is kept, and for that company the app uses nothing later than that day."""
 from __future__ import annotations
 import hashlib, json, math, os, re, shutil, subprocess, tempfile, uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import numpy as np
@@ -217,8 +217,9 @@ def _counts(ticker: str) -> list[Counter]:
 @lru_cache(16)
 def _index(ticker: str = TICKER):
     D = _counts(ticker)
-    df = Counter(w for d in D for w in d); n = len(D); size = np.array([sum(d.values()) for d in D], float)
-    return D, {w: math.log(1 + (n - c + .5) / (c + .5)) for w, c in df.items()}, size / size.mean()
+    own = len(D) - len(_held(ticker)["passages"]); L = D[:own] or D      # words and lengths are judged by the supplied files, if there are any, whatever long reports are added
+    df = Counter(w for d in L for w in d); n = len(L); size = np.array([sum(d.values()) for d in D], float); rare = math.log(1 + (n + .5) / .5)
+    return D, defaultdict(lambda: rare, {w: math.log(1 + (n - c + .5) / (c + .5)) for w, c in df.items()}), size / size[:len(L)].mean()
 
 
 def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
@@ -229,14 +230,18 @@ def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
     if not q:
         return []
     who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
-    if k >= 4 and len(P) > 1500: k += 2      # a long report has more places to look
+    if k >= 4 and len(P) > 1500 and not has(ticker): k += 2      # a long report has more places to look
     old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
     for i, p in enumerate(P):
         s = sum(idf[w] * (.4 if DATE.fullmatch(w) else 1) * D[i][w] * 2.2 / (D[i][w] + 1.2 * (.4 + .6 * size[i])) for w in q if w in D[i])
         if s:
             s *= p["weight"] * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1); out.append((s, i))
-    out.sort(key=lambda x: (-x[0], x[1])); best = [P[i] | {"score": round(float(s), 2), "text": _rows(P[i], q, idf)} for s, i in out[:k] if s >= .35 * out[0][0]]
-    return best
+    out.sort(key=lambda x: (-x[0], x[1])); own = len(P) - len(_held(ticker)["passages"]); good = lambda L, n: [x for x in L[:n] if x[0] >= .35 * L[0][0]]
+    a, b = [x for x in out if x[1] < own], [x for x in out if x[1] >= own]
+    if a and b and k > 1:      # files that were checked by hand keep their places, and come first unless an added report fits far better
+        top = good(a, k) + good(b, 3) if a[0][0] >= .6 * b[0][0] else good(b, 3) + good(a, k)
+    else: top = good(out, k)
+    return [P[i] | {"score": round(float(s), 2), "text": _rows(P[i], q, idf)} for s, i in top]
 
 
 def _rows(p: dict, q: list[str], idf: dict, most: int = 7) -> str:

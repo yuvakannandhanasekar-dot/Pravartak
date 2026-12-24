@@ -125,3 +125,10 @@ def test_2026_trend():
     assert y["year"] == pytest.approx(-27.3, abs=.1) and y["october"] == pytest.approx(19.2, abs=.1) and y["agrees"] == "Yes"
     assert E.trend_2026("ULTRACEMCO.NS")["agrees"] == "No"
     a, t = A.offline("what was the trend for infosys in 2026", pd.Timestamp("2026-12-23")); assert "-27.3%" in a and t == "INFY.NS"
+
+
+def test_the_8_in_10_average_leaves_out_the_best_and_worst_tenth():
+    import numpy as np
+    from core import planner as P
+    sell = np.r_[np.full(5, 1.0), np.linspace(90, 130, 90), np.full(5, 9000.0)]; x = np.c_[np.full(100, 100.0), sell]; c = P.Costs(); e = P.evaluate(x, 0, 1, 10, c)
+    pl = np.sort(P.net_profit(np.full(100, 100.0), sell, 10, c)); assert np.isclose(e["mean80"], pl[10:90].mean()) and e["p10"] < e["mean80"] < e["p90"] and e["mean80"] < pl.mean()
