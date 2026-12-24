@@ -120,3 +120,8 @@ def test_forecasts_do_not_use_the_accounts():
     import inspect
     from core import models, service
     assert "company" not in inspect.getsource(service).split("def ")[0] and "company." not in inspect.getsource(models)
+
+
+@pytest.mark.parametrize("q,ranked", [("what is the net profit of HDFC Bank in Q2 FY27", False), ("what is the revenue of Yes Bank", False), ("what was hdfc bank's net profit in fy26", False), ("what is the debt of Axis Bank", False), ("what is the profit of Bank of Baroda", False),
+                                      ("which bank has the highest profit", True), ("top 5 banks by profit", True), ("what is the most profitable bank", True), ("where does HDFC Bank rank among banks by profit", True)])
+def test_a_bank_name_is_not_a_request_to_rank_banks(q, ranked): assert bool(C.rank_question(q)) == ranked

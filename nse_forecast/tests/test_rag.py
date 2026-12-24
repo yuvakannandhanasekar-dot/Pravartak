@@ -50,13 +50,6 @@ def test_nothing_later_than_the_cutoff():
     if files.has(files.TICKER): assert not {"People", "Ownership"} & {p["title"] for p in rag.library(files.TICKER)}
 
 
-def test_qwen_is_given_what_was_found(monkeypatch):
-    got = []; monkeypatch.setattr(Q, "_chat", lambda model, msgs, *a: got.append(msgs[-1]["content"]) or {"calls": [], "text": "Here is what was found.", "done": "stop", "thought": ""})
-    ask = lambda q, sel: Q.ask("m", [{"role": "user", "content": f"{q}\n(Stock selected in the app: {data.companies().Name[sel]}, {sel})"}], "24 December 2026")
-    ask("which companies make solar panels", "HDFCBANK.NS"); assert "WAAREEENER" in got[-1]
-    ask("does suzlon export", "SUZLON.NS"); assert "internationally" in got[-1]
-
-
 def test_the_tool_and_the_explanation():
     assert any(t.name == "search_companies" for t in A._wrap()) and "WAAREEENER" in json.dumps(A.search_companies("solar panel"))
     assert "best_matching_records" in C.lookup("INFY.NS", "covid lockdown") and "every stock" in K.answer("where is rag used", None)

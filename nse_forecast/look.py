@@ -24,7 +24,7 @@ CSS = """<style>
 </style>"""
 
 ABOUT = {"All stocks": "Forecast ranges for every modelled stock, side by side.", "Accuracy": "How the forecasts did against real prices, including where they fall short.",
-         "Diary": "Forecasts written down before their date, then scored once against the real price.", "Assistant": "Ask about any stock, its accounts, its past or how the forecasts work."}
+         "Diary": "Forecasts written down before their date, then scored once against the real price.", "Assistant": "Ask about any NSE stock. Answers come with their sources."}
 
 
 @st.cache_data

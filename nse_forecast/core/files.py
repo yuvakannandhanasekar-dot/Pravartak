@@ -57,9 +57,13 @@ def _added(ticker: str) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"documents": [], "passages": []}
 
 
+RUPEE = re.compile(r"(?<![A-Za-z0-9])[HJ](?=\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\b|\d+\.\d|\d+\s*(?:crore|lakh|billion|million|trillion)\b)|`\s?(?=\d)")      # some PDFs draw the rupee sign with a font in which it is the letter H or J, or a backtick; "H1 FY26" is left alone
+
+
 @lru_cache(8)
 def _parsed(path: str, changed: int) -> dict:
-    return json.loads(open(path, encoding="utf-8").read())
+    d = json.loads(open(path, encoding="utf-8").read())
+    return d | {"passages": [p | {"text": RUPEE.sub("₹", p["text"])} for p in d["passages"]]}
 
 
 def _held(ticker: str) -> dict:
@@ -75,7 +79,7 @@ def documents(ticker: str) -> list[dict]:
 
 def _save(ticker: str, d: dict) -> None:
     p = _dir(ticker) / "added.json"; p.parent.mkdir(parents=True, exist_ok=True); new = p.with_suffix(".tmp")
-    new.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(new, p); passages.cache_clear(); _index.cache_clear()
+    new.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(new, p); passages.cache_clear(); _index.cache_clear(); _others.cache_clear()
 
 
 def _reader() -> str:
@@ -193,7 +197,7 @@ def words(s: str) -> list[str]:
     return out
 
 
-RULES = hashlib.md5(repr(([(r.pattern, b) for r, b in SAME], sorted(COMMON))).encode()).hexdigest()      # a saved word count is only good for the rules it was made with
+RULES = hashlib.md5(repr(([(r.pattern, b) for r, b in SAME], sorted(COMMON), RUPEE.pattern)).encode()).hexdigest()      # a saved word count is only good for the rules it was made with
 
 
 def _counts(ticker: str) -> list[Counter]:
@@ -222,23 +226,64 @@ def _index(ticker: str = TICKER):
     return D, defaultdict(lambda: rare, {w: math.log(1 + (n - c + .5) / (c + .5)) for w, c in df.items()}), size / size[:len(L)].mean()
 
 
+@lru_cache(32)
+def _others(ticker: str) -> frozenset:
+    """Added reports that hardly name the company, such as the stock exchange's own annual report, when another one is clearly about it."""
+    name = next((w for w in re.findall(r"[a-z0-9]{3,}", data.companies().Name[ticker].lower()) if w not in ("the", "india", "indian")), ticker[:-3].lower()); P = _held(ticker)["passages"]; share = {}
+    for d in documents(ticker):
+        L = [p for p in P if p["file"] == d["id"]]; share[d["id"]] = sum(name in p["text"].lower() for p in L) / max(1, len(L))
+    return frozenset(i for i, s in share.items() if s < .02) if any(s >= .05 for s in share.values()) else frozenset()
+
+
+CITED = re.compile(r"(?:\b(?:according to|as per|based on|stated in|in|from|per|of)\s+)?(?:\b(?:the|its|their|this|hdfc bank'?s?)\s+)?\b(?:integrated annual|annual|integrated) reports?\b(?:\s+(?:of|for))?(?:\s*(?:fy ?'?\d\d(?:\d\d)?|20\d\d(?:\s?[-–/]\s?\d\d(?:\d\d)?)?))?", re.I)
+
+
+def _cited(question: str, ticker: str) -> tuple[dict | None, str]:
+    """The added report a question names as its source, and the question without that name, which would otherwise match every page heading."""
+    m, own = CITED.search(question), set(words(data.companies().Name[ticker])); named = [d for d in documents(ticker) if _named_in(question, d) - own]
+    if not (m or named) or not (d := _which(question, ticker)) or not (named or d["pages"] >= 60): return None, question
+    rest = CITED.sub(" ", question)
+    if named: rest = re.sub(re.escape(d["title"]), " ", rest, flags=re.I)
+    rest = re.sub(r"\b(?:according to|as per|based on)\b", " ", rest, flags=re.I)
+    return (d, rest) if set(words(rest)) - own else (d, question)
+
+
+AMOUNT = re.compile(r"₹\s?[\d,.]+(?: lakh)?(?: crore| billion| million)?|\b[\d,]+(?:\.\d+)?\s?(?:crore|billion|%|per cent)")
+FIGURES = re.compile(r"how (?:much|many|big|large)|\btotal\b|what (?:was|were|is|are) (?:the |its )?|figure|amount", re.I)
+
+
+def _beside(text: str, q: list[str]) -> bool:
+    """Does an amount stand right next to all the words asked about, as in "Profit after tax: ₹74,671.30 crore"?"""
+    q = {w for w in q if w != "total" and not DATE.fullmatch(w)}
+    return bool(q) and any(q <= set(words(text[max(0, m.start() - 32):m.end() + 22])) for m in AMOUNT.finditer(text))
+
+
+def _named_in(question: str, d: dict) -> set:
+    """The words of a report's name that a question uses, leaving out those that any report could have."""
+    return set(words(question.replace("_", " "))) & set(words(d["title"].replace("_", " "))) - {"annual", "report", "integrated", "result", "2025", "2026", "fy26", "fy25"}
+
+
 def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
     """The passages that best match a question (BM25 word matching), best first, with a score."""
     if not passages(ticker):
         return []
-    q = list(dict.fromkeys(words(question))); D, idf, size = _index(ticker); P = passages(ticker)
+    source, question = _cited(question, ticker); q = list(dict.fromkeys(words(question))); D, idf, size = _index(ticker); P = passages(ticker)
     if not q:
         return []
     who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
     if k >= 4 and len(P) > 1500 and not has(ticker): k += 2      # a long report has more places to look
+    apart = {d["id"] for d in documents(ticker) if d["id"] in _others(ticker) and not _named_in(question, d)}      # about someone else, and not asked for by name
     old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
     for i, p in enumerate(P):
         s = sum(idf[w] * (.4 if DATE.fullmatch(w) else 1) * D[i][w] * 2.2 / (D[i][w] + 1.2 * (.4 + .6 * size[i])) for w in q if w in D[i])
         if s:
-            s *= p["weight"] * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1); out.append((s, i))
+            s *= p["weight"] * (.4 if p["file"] in apart else 1) * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1); out.append((s, i))
     out.sort(key=lambda x: (-x[0], x[1])); own = len(P) - len(_held(ticker)["passages"]); good = lambda L, n: [x for x in L[:n] if x[0] >= .35 * L[0][0]]
     a, b = [x for x in out if x[1] < own], [x for x in out if x[1] >= own]
-    if a and b and k > 1:      # files that were checked by hand keep their places, and come first unless an added report fits far better
+    if source and (c := [x for x in out if P[x[1]]["file"] == source["id"]]):
+        if FIGURES.search(question): c = sorted(((s * (1.8 if P[i]["kind"] == "text" and _beside(P[i]["text"], q) else 1), i) for s, i in c), key=lambda x: (-x[0], x[1]))
+        top = good(c, max(k, 7)) + good([x for x in out if P[x[1]]["file"] != source["id"]], 1) * (k > 3)
+    elif a and b and k > 1:      # files that were checked by hand keep their places, and come first unless an added report fits far better
         top = good(a, k) + good(b, 3) if a[0][0] >= .6 * b[0][0] else good(b, 3) + good(a, k)
     else: top = good(out, k)
     return [P[i] | {"score": round(float(s), 2), "text": _rows(P[i], q, idf)} for s, i in top]
@@ -269,6 +314,8 @@ KEY = "revenue profit growth margin outlook strategy risk demand order dividend 
 def _which(question: str, ticker: str) -> dict | None:
     """The added report a question means: the one whose name it uses, or else the newest."""
     d = documents(ticker); own = set(words(data.companies().Name[ticker])); q = set(words(question)) - own; hit = [len(q & (set(words(x["title"])) - own - {"report"})) for x in d]
+    if re.search(r"\b(?:annual|integrated)\b", question, re.I) and not any(_named_in(question, x) - own for x in d):      # "the annual report": the longest one that is about this company
+        if a := [x for x in d if x["id"] not in _others(ticker) and x["pages"] >= 60]: return max(a, key=lambda x: (x["date"][:4], x["pages"]))
     if not d or (has(ticker) and not max(hit)): return None      # HDFC Bank also has its supplied files, so the report must be named
     return max(zip(hit, d, range(len(d))), key=lambda x: (x[0], x[1]["date"], x[2]))[1]
 
@@ -276,7 +323,7 @@ def _which(question: str, ticker: str) -> dict | None:
 def direct(question: str, ticker: str | None) -> dict | None:
     """The text of the pages asked for, or passages from the whole length of a report for a summary. None if the question asks for neither."""
     if not ticker or APP.search(question) or re.search(r"trend report", question, re.I): return None
-    m = PAGE.search(question); s = not m and SUMMARY.search(question)
+    m = PAGE.search(question); s = not m and (SUMMARY.search(question) or re.search(r"\b(?:summar\w+|overview|gist|key points|main points|highlights|takeaways)\b", question, re.I) and any(_named_in(question, d) - set(words(data.companies().Name[ticker])) for d in documents(ticker)))
     if not (m or s) or not (d := _which(question, ticker)): return None
     P = [p for p in passages(ticker) if p["file"] == d["id"]]; base = {"company": data.companies().Name[ticker], "report": f"{d['title']}, {pd.Timestamp(d['date']):%d %B %Y}, {d['pages']:,} pages"}
     if m:

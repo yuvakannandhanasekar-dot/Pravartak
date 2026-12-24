@@ -306,9 +306,16 @@ def rank(metric: str, industry: str = "", count: int = 10, lowest: bool = False,
             "note": "From accounts on Yahoo Finance announced by 30 October 2026, with prices of that day. Only companies trading at least ₹1 crore a day" + (" and worth at least ₹1,000 crore" if metric in ("pe", "pb", "roe", "margin", "profit_growth", "revenue_growth", "debt_to_equity", "dividend_yield") else "") + " are compared. Companies that lack this figure, or whose figures disagree, are left out. One-off gains or losses, such as selling a business, can distort profit, margins and price to earnings. A high or low figure is not a reason to buy."}
 
 
+@lru_cache(1)
+def _bank_names() -> re.Pattern:
+    """Names such as "HDFC Bank" and "Bank of Baroda", whose last word must not be read as "banks"."""
+    n = {re.sub(r"^the | (limited|ltd\.?)$", "", x.strip(), flags=re.I) for x in data.companies().Name if re.search(r"\bbank\b", x, re.I)} | {"SBI Bank", "Kotak Bank", "IDFC Bank", "RBL Bank", "J&K Bank", "Indian Bank"}
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(n, key=len, reverse=True))) + r")\b(?:'s)?", re.I)
+
+
 def rank_question(q: str) -> dict | None:
     """The ranking a question such as "which bank has the highest profit" asks for, or None."""
-    if not RANKS.search(q) or files.APP.search(q) or re.search(r"volatil|risk|calm|stable|safe|chance|forecast|predict|will (rise|fall)|likely|\bnext\b|\bfell\b|\bfall\b|price (rise|fall|change)|crash|\bapp\b|did best|\bwill\b|should|invest|\breturns?\b(?! on)|best day|to buy", q, re.I): return None
+    if not RANKS.search(_bank_names().sub(" ", q)) or files.APP.search(q) or re.search(r"volatil|risk|calm|stable|safe|chance|forecast|predict|will (rise|fall)|likely|\bnext\b|\bfell\b|\bfall\b|price (rise|fall|change)|crash|\bapp\b|did best|\bwill\b|should|invest|\breturns?\b(?! on)|best day|to buy", q, re.I): return None
     m = next((k for k, v in METRICS.items() if re.search(v[2], q, re.I)), None)
     if m is None or (m == "market_cap" and re.search(METRICS["profit"][2] + "|" + METRICS["revenue"][2] + "|debt|dividend|employ", q, re.I)):
         m = next((k for k, v in METRICS.items() if k != "market_cap" and re.search(v[2], q, re.I)), None)

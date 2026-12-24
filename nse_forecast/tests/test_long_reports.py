@@ -67,8 +67,9 @@ def test_the_word_index_is_kept(added):
 
 
 def test_qwen_gets_the_page(added, monkeypatch):
-    got = []; monkeypatch.setattr(Q, "_chat", lambda model, msgs, *a: got.append(msgs[-1]["content"]) or {"calls": [], "text": "It has 4,310 seats.", "done": "stop", "thought": ""})
-    assert "4,310" in Q.ask("m", [{"role": "user", "content": "what does page 1873 say\n(Stock selected in the app: Tata Consultancy Services Limited, TCS.NS)"}], "24 December 2026") and "Kochi" in got[0]
+    got = []; monkeypatch.setattr(Q, "_chat", lambda model, msgs, *a: got.append(msgs[-1]["content"]) or {"calls": [], "text": "It has 4,310 seats [1].", "done": "stop", "thought": ""})
+    from core import agent
+    r = agent.ask("m", "what does page 1873 say", "TCS.NS", today="2026-12-24"); assert "4,310" in r["answer"] and "Kochi" in got[0] and r["sources"][0]["page"] == 1873 and r["details"]["web_items_read"] == 0
 
 
 def test_the_limit_is_explained(added):
@@ -102,3 +103,24 @@ def test_long_reports_do_not_crowd_out_the_supplied_files(added):
 
 def test_an_old_company_name_beats_the_open_stock_report(added):
     assert A._about("score sheet of zomato on 5 may 2022", "TCS.NS")[0] == "ETERNAL.NS"
+
+
+def test_a_rupee_sign_read_as_a_letter_is_put_right():
+    f = lambda s: files.RUPEE.sub("₹", s)
+    assert f("H1,316.18 crore, J31,05,250 crore, H2.50 per share, H9 crore") == "₹1,316.18 crore, ₹31,05,250 crore, ₹2.50 per share, ₹9 crore" and f("` 3 lakh, `95,168.7 crore") == "₹3 lakh, ₹95,168.7 crore"
+    assert all(f(s) == s for s in ("H1 FY26", "H2 2025", "in H1, profit", "SCH1,200", "J1 visa"))
+
+
+def test_a_report_about_someone_else_gives_way(monkeypatch, tmp_path):
+    monkeypatch.setattr(files, "_dir", lambda t: tmp_path / t); clear(); files._others.cache_clear(); t = "ICEMAKE.NS"
+    P = lambda i, name, text, n: [{"page": k + 1, "title": "", "text": text.format(k=k), "kind": "text", "id": f"{i}-{k}", "file": i, "source": name, "date": "2026-07-01", "weight": 1.0} for k in range(n)]
+    D = lambda i, name, n: {"id": i, "title": name, "date": "2026-07-01", "pages": n, "blank": 0, "passages": n, "names_company": True}
+    files._save(t, {"documents": [D("aaaaaaaa", "Exchange_Annual_Report_FY26", 90), D("bbbbbbbb", "ICE_IR26", 80)],
+                    "passages": P("aaaaaaaa", "Exchange_Annual_Report_FY26", "The exchange spent money on charity projects in villages, part {k}.", 90) + P("bbbbbbbb", "ICE_IR26", "Ice Make spent money on charity projects in villages and schools, part {k}.", 80)})
+    assert files.search("money spent on charity projects", 3, t)[0]["file"] == "bbbbbbbb"
+    assert all("ICE_IR26" in files.direct(q, t)["report"] for q in ("summary of the annual report", "give me a summary of ICE_IR26", "what does page 3 of the integrated report say"))
+    assert files._cited("what were total sales in the integrated annual report 2025-26", t)[1].split() == ["what", "were", "total", "sales"]
+    assert {p["file"] for p in files.search("charity projects according to ICE_IR26", 5, t)[:5]} == {"bbbbbbbb"}
+    assert files._beside("Profit after tax: ₹74,671.30 crore", files.words("net profit")) and not files._beside("Profit is discussed below. The bank opened many offices in the year and spent ₹5 crore", files.words("net profit"))
+    assert "Exchange" in files.direct("summary of the exchange annual report", t)["report"]
+    clear(); files._others.cache_clear()

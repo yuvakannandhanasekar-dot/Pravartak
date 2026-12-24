@@ -15,9 +15,16 @@ First time on another machine: `python -m venv .venv`, then `.venv\Scripts\pip i
 
 ## Assistant
 
-The assistant can use Qwen 3.5 on this computer (free, through [Ollama](https://ollama.com)): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. Questions and data stay on the computer, apart from the live prices and headlines the app fetches. Claude can be chosen instead under Connection.
+The Assistant page has three modes, chosen under Connection.
 
-Without either it matches questions to the app's data and to the topics in `core/knowledge.py`, and says so when it has no answer. For full answers, sign in before starting the app:
+**Stock agent** (the default) is Qwen 3.5 on this computer, free through [Ollama](https://ollama.com): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. It answers only about NSE-listed companies, and only from two places:
+
+- files the user added: PDFs from the Company files page, the supplied HDFC Bank files and the reasons in the 2026 trend report;
+- stock information read from the web when a question is asked: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. No other address is opened.
+
+`core/agent.py` checks the question, finds the passages and gives Qwen those and nothing else; `core/web.py` reads the web; `core/qwen.py` only talks to Ollama. Qwen has no tools and no route to the app's prices, accounts, forecasts, events or diary, and `tests/test_agent.py` checks that. An answer is shown only if every figure and source number in it matches the passages. Each answer carries its sources: title, publisher, link or page, date, time read and relevance, which can be downloaded as JSON. Qwen is not retrained, and what it learned before cannot be deleted from the model, so the check on figures is the safeguard. Claims without figures are not checked. With the web on, the company's name and the main words of the question go to Google News, and its symbol to Yahoo Finance.
+
+**Claude** and **App data** use the app's own data and forecasts. App data has no AI: it matches questions to the topics in `core/knowledge.py`, and says so when it has no answer. For Claude, sign in before starting the app:
 
 ```
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -33,7 +40,7 @@ You can also paste a key under Connection on the Assistant page; it stays in mem
 
 `python -m build.company_data` downloads accounts and profiles for every company from Yahoo Finance (about 45 minutes; it can be stopped and run again) and writes `accounts.parquet`, `profiles.parquet` and `fundamentals.parquet`. `pack` after the command only rebuilds the three tables. Results count only if announced by 30 October 2026; without a date, the legal deadline is assumed (45 days, or 60 after March). `core/company.py` answers from them and ranks companies. They do not change the forecasts: `python -m build.accounts_test` tested yearly accounts on past dates and they did not reduce the error (`data/accounts_test.json`, shown on the Accuracy page). The downloaded tables are not in git; run the command to create them.
 
-`core/rag.py` makes every stock searchable (retrieval-augmented generation). It writes out each stock's description, accounts, people, owners, yearly prices, events and shocks as short passages with their source, finds the ones that match a question (BM25 word matching with synonyms, no embeddings), and gives them to Qwen, Claude or basic mode to answer from. Questions such as "which companies make solar panels" search the descriptions of all companies; the word counts are saved in `data/company_words.json`, which is rebuilt when needed and not in git. It does not change the forecasts.
+`core/rag.py` makes every stock searchable (retrieval-augmented generation). It writes out each stock's description, accounts, people, owners, yearly prices, events and shocks as short passages with their source, finds the ones that match a question (BM25 word matching with synonyms, no embeddings), and gives them to Claude or the App data mode to answer from (the Stock agent does not use it). Questions such as "which companies make solar panels" search the descriptions of all companies; the word counts are saved in `data/company_words.json`, which is rebuilt when needed and not in git. It does not change the forecasts.
 
 PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. One report can have up to 2,000 pages and 400 MB. The assistant can also be asked for a given page or a summary. Scanned PDFs without text are refused.
 
