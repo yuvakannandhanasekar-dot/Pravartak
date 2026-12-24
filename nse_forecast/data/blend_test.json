@@ -1,0 +1,70 @@
+{
+ "21": {
+  "Average of all": {
+   "error": 8.13,
+   "inside": 78.8
+  },
+  "No change": {
+   "error": 8.02,
+   "inside": 0.0
+  },
+  "Previous average": {
+   "error": 8.43,
+   "inside": 75.9
+  }
+ },
+ "63": {
+  "Average of all": {
+   "error": 15.33,
+   "inside": 73.9
+  },
+  "No change": {
+   "error": 14.11,
+   "inside": 0.0
+  },
+  "Previous average": {
+   "error": 16.48,
+   "inside": 69.3
+  }
+ },
+ "126": {
+  "Average of all": {
+   "error": 17.61,
+   "inside": 87.2
+  },
+  "No change": {
+   "error": 16.03,
+   "inside": 0.0
+  },
+  "Previous average": {
+   "error": 19.42,
+   "inside": 81.8
+  }
+ },
+ "hybrid_macro": {
+  "21": {
+   "with": 8.95,
+   "without": 7.7
+  },
+  "63": {
+   "with": 16.34,
+   "without": 14.46
+  },
+  "126": {
+   "with": 20.25,
+   "without": 18.45
+  }
+ },
+ "unseen": {
+  "new": {
+   "error": 6.42,
+   "inside": 87.3,
+   "score": 2.945
+  },
+  "previous": {
+   "error": 6.29,
+   "inside": 83.8,
+   "score": 2.893
+  }
+ }
+}

@@ -1,0 +1,59 @@
+id,date,scope,ticker,category,direction,title,what_happened
+E01,2008-01-21,market,,Global sell-off,down,Global sell-off reaches India,Subprime worries triggered heavy foreign selling and margin calls
+E02,2008-09-15,market,,Financial crisis,down,Lehman Brothers collapse,The US bank failed and global credit markets froze
+E03,2009-05-18,market,,Election,up,2009 election result,A stable government majority; the index hit upper circuits
+E04,2011-08-08,market,,Global sell-off,down,US credit rating cut,S&P removed the US AAA rating during the euro debt crisis
+E05,2013-05-23,market,,Interest rates,down,Taper tantrum,The US Fed signalled slower bond buying; the rupee slid for months
+E06,2014-05-16,market,,Election,up,2014 election result,A single-party majority was elected
+E07,2015-08-24,market,,Global sell-off,down,China 'Black Monday',Fear over China's slowdown after its currency devaluation
+E08,2016-06-24,market,,Global sell-off,down,Brexit vote,The UK voted to leave the EU
+E09,2016-09-29,market,,War and geopolitics,down,Surgical strikes,India announced strikes across the Line of Control
+E10,2016-11-09,market,,Policy shock,down,Demonetisation,Rs 500 and Rs 1000 notes were withdrawn; the US election result came the same day
+E11,2017-07-03,market,,Policy shock,up,GST rollout,First trading day after the goods and services tax began on 1 July
+E12,2018-02-02,market,,Policy shock,down,Long-term capital gains tax returns,First session after the 2018 Budget taxed long-term equity gains
+E13,2018-09-21,market,,Financial crisis,down,IL&FS and DHFL credit scare,Defaults at IL&FS set off a funding squeeze for lenders
+E14,2019-02-26,market,,War and geopolitics,down,Balakot air strike,India struck a camp in Pakistan
+E15,2019-05-20,market,,Election,up,2019 election exit polls,Exit polls pointed to the government returning
+E16,2019-09-20,market,,Policy shock,up,Corporate tax cut,Base corporate tax was cut to 22%
+E17,2020-03-09,market,,Pandemic,down,Covid-19 and oil price war,The virus spread worldwide as oil producers' talks collapsed
+E18,2020-03-23,market,,Pandemic,down,Covid-19 lockdown,A lower circuit as states locked down; it marked the low of the crash
+E19,2021-04-12,market,,Pandemic,down,Second Covid-19 wave,Cases surged and states brought back restrictions
+E20,2021-11-26,market,,Pandemic,down,Omicron variant,A new variant was reported in southern Africa
+E21,2022-02-24,market,,War and geopolitics,down,Russia invades Ukraine,Oil and commodity prices jumped
+E22,2022-05-04,market,,Interest rates,down,RBI surprise rate rise,The RBI raised the repo rate by 40 basis points outside its schedule
+E23,2022-06-13,market,,Interest rates,down,US inflation shock,High US inflation led to a 75 basis point Fed rate rise that week
+E24,2023-10-09,market,,War and geopolitics,down,Israel-Hamas war begins,First session after the 7 October attack
+E25,2024-06-04,market,,Election,down,2024 election result,The ruling party fell short of its own majority
+E26,2024-08-05,market,,Global sell-off,down,Yen carry-trade unwind,A Japanese rate rise and US recession fear hit world markets
+E27,2025-04-07,market,,Trade and tariffs,down,US 'reciprocal' tariffs,Sweeping US import tariffs set off a global fall
+E28,2025-04-15,market,,Trade and tariffs,up,US tariff pause,First session after a holiday; tariffs had been paused for 90 days
+E29,2025-05-12,market,,War and geopolitics,up,India-Pakistan ceasefire,First session after the ceasefire that ended four days of strikes
+E30,2025-08-28,market,,Trade and tariffs,down,50% US tariff on Indian goods,First session after the additional US tariff took effect
+E31,2026-02-03,market,,Trade and tariffs,up,India-US trade deal,A trade deal cut the US tariff on Indian goods to 18%
+E32,2026-03-02,market,,War and geopolitics,down,US-Israel strikes on Iran,First session after the strikes; oil jumped on Strait of Hormuz fears
+E33,2026-03-19,market,,War and geopolitics,down,Iran war oil shock,The Nifty's worst day of 2026 as crude climbed
+E34,2026-04-08,market,,War and geopolitics,up,US-Iran ceasefire,A two-week ceasefire; Brent fell about 13% in a day
+E35,2026-07-08,market,,War and geopolitics,down,US-Iran clashes resume,Fighting restarted and the index had its worst fall since March
+E36,2026-10-07,market,,Interest rates,down,RBI raises repo rate to 5.5%,A 25 basis point rise with a tightening stance
+C01,2009-01-07,company,TECHM.NS,Fraud and governance,down,Satyam accounting fraud,Satyam's chairman admitted inflating accounts; Tech Mahindra later bought it
+C02,2015-06-03,company,NESTLEIND.NS,Regulatory action,down,Maggi noodle safety row,Regulators found excess lead; Maggi was banned nationally within days
+C03,2015-11-06,company,DRREDDY.NS,Regulatory action,down,US FDA warning letter,Three plants were cited by the US drug regulator
+C04,2017-07-18,company,ITC.NS,Tax and policy,down,Cigarette tax raised,The GST Council increased the cess on cigarettes
+C05,2017-08-18,company,INFY.NS,Management change,down,Infosys chief executive resigns,Vishal Sikka quit after a public dispute with founders
+C06,2018-02-14,company,PNB.NS,Fraud and governance,down,PNB letters-of-undertaking fraud,The bank disclosed a fraud of about $1.8 billion
+C07,2019-10-22,company,INFY.NS,Fraud and governance,down,Infosys whistleblower letter,First session after anonymous complaints on accounting became public
+C08,2019-10-24,company,IDEA.NS,Regulatory action,down,Supreme Court AGR ruling,Telecom firms were ordered to pay large past dues
+C09,2020-03-06,company,YESBANK.NS,Financial distress,down,Yes Bank moratorium,The RBI capped withdrawals and superseded the board
+C10,2021-10-29,company,IRCTC.NS,Tax and policy,down,IRCTC convenience fee order,The railway ministry sought half the fee and reversed it the same day
+C11,2023-01-25,company,ADANIENT.NS,Fraud and governance,down,Hindenburg report on Adani,A short seller alleged stock manipulation and accounting fraud; the group denied it
+C12,2023-01-25,company,ADANIPORTS.NS,Fraud and governance,down,Hindenburg report on Adani,A short seller alleged stock manipulation and accounting fraud; the group denied it
+C13,2023-01-25,company,ADANIPOWER.NS,Fraud and governance,down,Hindenburg report on Adani,A short seller alleged stock manipulation and accounting fraud; the group denied it
+C14,2024-01-17,company,HDFCBANK.NS,Results shock,down,HDFC Bank quarterly results,Margins and deposit growth disappointed
+C15,2024-01-23,company,ZEEL.NS,Deal collapse,down,Sony ends Zee merger,The planned $10 billion merger was called off
+C16,2024-02-01,company,PAYTM.NS,Regulatory action,down,RBI action on Paytm Payments Bank,The RBI barred new deposits and wallet top-ups
+C17,2024-04-25,company,KOTAKBANK.NS,Regulatory action,down,RBI curbs on Kotak Mahindra Bank,New online customers and credit cards were barred
+C18,2024-11-21,company,ADANIENT.NS,Fraud and governance,down,US indictment of Gautam Adani,US prosecutors alleged bribery; the group denied it
+C19,2024-11-21,company,ADANIGREEN.NS,Fraud and governance,down,US indictment of Gautam Adani,US prosecutors alleged bribery; the group denied it
+C20,2025-03-11,company,INDUSINDBK.NS,Fraud and governance,down,IndusInd derivative accounting gap,The bank disclosed discrepancies in its derivatives book
+C21,2025-07-04,company,BSE.NS,Regulatory action,down,SEBI order on Jane Street,The regulator barred the trading firm and derivatives volumes were expected to fall
+C22,2025-07-24,company,IEX.NS,Regulatory action,down,Power market coupling approved,The regulator's move threatened the exchange's market share

@@ -1,0 +1,64 @@
+import pandas as pd
+import streamlit as st
+from core import company as C, data, files
+
+t = st.session_state.stock
+co = data.companies().loc[t]
+st.markdown(f"**{co.Name}**" + (f", {co.Industry}" if co.Industry else ""))
+
+if not C.has(t):
+    st.info("No accounts were found for this company.")
+else:
+    st.write("  \n".join(C.about(t)).replace("$", "\\$"))
+    f = C.table().loc[t]
+    if f.odd:
+        st.warning("Some of Yahoo's figures for this company contradict each other, so treat these figures with care.")
+    m = [(l, s.format(f[k]), h) for l, k, s, h in (
+        ("Market value", "market_cap", "₹{:,.0f} crore", "At the 30 October 2026 close."), ("Price to earnings", "pe", "{:.1f}", "Market value divided by net profit over the latest four quarters, or the latest year if a quarter is missing."),
+        ("Return on equity", "roe", "{:.1f}%", "Net profit in the latest year as a share of the owners' money in the business."), ("Debt to equity", "debt_to_equity", "{:.2f}", "Total debt divided by the owners' money in the business.")) if pd.notna(f[k]) and not (k == "debt_to_equity" and C.is_bank(t))]
+    with st.container(horizontal=True):
+        for l, v, h in m: st.metric(l, v, border=True, help=h)
+    st.subheader("Results")
+    kind = st.segmented_control("Show", ["Quarterly", "Yearly"], default="Quarterly", required=True, key="c_kind", label_visibility="collapsed")
+    x = C.frame(t, kind[0])
+    if kind == "Quarterly" and files.has(t):
+        q = files.quarters(t)[::-1]; n = lambda l: st.column_config.NumberColumn(l, format="%,.0f")
+        st.dataframe(q.drop(columns=["known"]), hide_index=True, alt="Quarterly results from the supplied files", column_config={"quarter": "Period", "ended": st.column_config.DateColumn("Ended", format="DD MMM YYYY"), "nii_bn": n("Net interest income"), "net_profit_bn": n("Net profit"),
+            "provisions_bn": n("Provisions"), "advances_bn": n("Loans"), "deposits_bn": n("Deposits"), "gross_npa_pct": st.column_config.NumberColumn("Gross bad loans", format="%.2f%%")})
+        st.caption("Amounts in ₹ billion, for the bank alone, from the files you supplied.")
+    elif len(x):
+        n = lambda s: st.column_config.NumberColumn(format=s)
+        st.dataframe(x, hide_index=True, alt=f"{kind} results", column_config={c: n("%,.0f") for c in ("Revenue", "Interest income", "Net profit", "Free cash flow", "Total debt")} | {
+            "Ended": st.column_config.DateColumn(format="DD MMM YYYY"), "Net margin": n("%.1f%%"), "EPS": st.column_config.NumberColumn("Earnings per share", format="%.2f")})
+        st.caption(f"Amounts in {'₹ crore' if C.currency(t) == 'INR' else 'US\\$ million'}, from Yahoo Finance. Only results announced by 30 October 2026 are included." + (" **Yahoo has no newer quarters for this company.**" if kind == "Quarterly" and x.Ended.iloc[0] < pd.Timestamp("2026-06-30") else ""))
+    else:
+        st.write("No results are available.")
+
+st.subheader("Reports for the assistant")
+if files.has(t):
+    seen = {(p["source"], p["date"]) for p in files.passages(t) if p["file"] not in {d["id"] for d in files.documents(t)}}
+    st.markdown("\n".join(f"- {s}, {pd.Timestamp(d):%d %b %Y}" for s, d in sorted(seen, key=lambda v: v[1], reverse=True)))
+for d in files.documents(t):
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown(f"**{d['title']}**, {pd.Timestamp(d['date']):%d %b %Y}: {d['pages']} pages, {d['passages']} passages")
+        if st.button("Remove", key=f"rm_{d['id']}", icon=":material/delete:", type="tertiary"):
+            files.remove(t, d["id"]); st.rerun()
+if msg := st.session_state.pop("c_msg", None):
+    (st.success if msg[0] else st.warning)(msg[1])
+with st.form("c_add", clear_on_submit=True):
+    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=30, help="For example a results filing, annual report or broker report. It stays on this computer.")
+    a, b = st.columns(2)
+    title = a.text_input("Name", placeholder="For example: Q2 FY27 results filing", max_chars=80)
+    when = b.date_input("Date of the report", None, min_value="2000-01-01", max_value=data.CUTOFF.date(), format="DD/MM/YYYY", help="Up to 30 October 2026, so that nothing later reaches the assistant.")
+    if st.form_submit_button("Add report", type="primary"):
+        if up is None or when is None:
+            st.error("Choose a PDF and enter its date.")
+        else:
+            try:
+                with st.spinner("Reading the PDF"):
+                    r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when)
+                st.session_state.c_msg = (True, f"Added {r['title']}: {r['passages']} passages. You can now ask the assistant about it.") if r["names_company"] else (False, f"Added {r['title']}, but {co.Name} is not named in it. Remove it if it belongs to another company.")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+st.caption("The assistant searches these reports. They do not change the price forecast.")

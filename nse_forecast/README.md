@@ -1,0 +1,84 @@
+# NSE stock forecaster
+
+Forecast ranges for 2,308 NSE stocks, a profit planner, a record of past problems and their measured price effect, and a chat assistant.
+The models learn only from daily closes up to **30 October 2026**.
+
+**The blend does not predict the price better than assuming it stays the same** (see the Accuracy page). The ranges are the useful part. This is for learning, not investment advice.
+
+## Run
+
+```powershell
+.venv\Scripts\streamlit run app.py
+```
+
+First time on another machine: `python -m venv .venv`, then `.venv\Scripts\pip install -r requirements.txt`, then rebuild the data as below.
+
+## Assistant
+
+The assistant can use Qwen 3.5 on this computer (free, through [Ollama](https://ollama.com)): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. Questions and data stay on the computer, apart from the live prices and headlines the app fetches. Claude can be chosen instead under Connection.
+
+Without either it matches questions to the app's data and to the topics in `core/knowledge.py`, and says so when it has no answer. For full answers, sign in before starting the app:
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+You can also paste a key under Connection on the Assistant page; it stays in memory for that browser session. Usage is billed to your Claude Console account. The model, Claude Opus 5.6, requires 30-day data retention.
+
+## Supplied files (HDFC Bank)
+
+`python -m build.hdfc_files "<folder with the six PDFs>"` (needs xpdf's `pdftotext`) turns the PDFs into searchable passages, a dated timeline, quarterly results and analysts' targets in `data/files/HDFCBANK/`. That folder and the script itself, which holds figures copied from the reports, are left out of git because the broker reports are not for redistribution. `core/files.py` searches it by word matching (BM25 with finance synonyms) and works out the small effect of analysts' targets on HDFC Bank's forecast. For HDFC Bank the app uses nothing later than 30 October 2026. Without the folder, HDFC Bank behaves like any other stock.
+
+## Company accounts and added reports
+
+`python -m build.company_data` downloads accounts and profiles for every company from Yahoo Finance (about 45 minutes; it can be stopped and run again) and writes `accounts.parquet`, `profiles.parquet` and `fundamentals.parquet`. `pack` after the command only rebuilds the three tables. Results count only if announced by 30 October 2026; without a date, the legal deadline is assumed (45 days, or 60 after March). `core/company.py` answers from them and ranks companies. They do not change the forecasts. The downloaded tables are not in git; run the command to create them.
+
+PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. Scanned PDFs without text are refused.
+
+## Pages
+
+| Page | What it does |
+|---|---|
+| Forecast | Closing price on a date or after a duration, from GBM, ABM, Heston, Merton, ARIMA, GARCH, regime switching and a machine-learning hybrid, plus a weighted blend, with an optional event |
+| Profit planner | Net profit or loss after charges for buying now or later, and the models' best days |
+| Events and drivers | Live economy moves, headlines, average drift per kind of event, past events and shocks |
+| Company files | A company's accounts, valuation and people, and PDF reports you add for the assistant |
+| All stocks | Every stock's forecast, filterable and downloadable |
+| Accuracy | Backtest and the unseen November 2026 result |
+| Assistant | Questions in plain English |
+
+## Data limits
+
+- Prices come from Yahoo Finance, which lacks 39 listings; 315 more have under 120 days of history. Older prices contain some errors.
+- `data/events.csv` holds 58 events written by hand (36 market, 22 company). Add rows, then run `build/analyse.py` to measure them.
+- Company-event percentages often rest on one or two cases. The app shows the count.
+- `data/shocks.parquet` holds 46,358 sudden moves found automatically. Their causes are not recorded.
+- `data/report_2026.csv` holds one-line reasons for 50 companies from a trend report PDF. The up/down reading of each was added by hand and checked against prices. It does not change forecasts.
+- Headlines are tagged by keyword, so tags can be wrong.
+- Festival holidays for 2027 on are not in the calendar.
+- `prices.parquet` (180 MB) is not in git.
+
+## Rebuild the data
+
+Run the numbered parts at the same time in separate terminals.
+
+```
+python -m build.download 0 4        # parts 0 to 3
+python -m build.assemble
+python -m build.analyse
+python -m build.closed_days          # market holidays that Yahoo filled with old prices
+python -m build.hybrid               # trains the machine-learning model
+python -m build.forecast_all 0 2    # parts 0 and 1
+python -m build.holdout 0 3         # parts 0 to 2; real prices after 30 October, for scoring only
+python -m build.merge
+python -m build.trends               # 2026 trend table and claim check
+python -m build.backtest 0 2        # parts 0 and 1
+python -m build.ml_backtest 0 2     # parts 0 and 1
+python -m build.score
+```
+
+## Test
+
+```
+python -m pytest -q
+```

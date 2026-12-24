@@ -1,0 +1,33 @@
+# Same type and spacing as SafeCross in this repository, with an indigo accent.
+[theme]
+font = "'Geist':https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap"
+headingFont = "'Geist':https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap"
+baseFontSize = 14
+headingFontSizes = ["30px", "20px", "16px", "15px", "14px", "12px"]
+headingFontWeights = [700, 650, 600, 600, 500, 500]
+metricValueFontSize = "1.7rem"
+metricValueFontWeight = 650
+baseRadius = "0.6rem"
+linkUnderline = false
+paddingTop = "1rem"
+paddingBottom = "3rem"
+
+[theme.light]
+primaryColor = "#3F4FC4"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F5F8"
+textColor = "#16171D"
+borderColor = "#E3E5EB"
+greenColor = "#15803D"
+redColor = "#C62828"
+chartCategoricalColors = ["#3F4FC4", "#C2570C", "#0B8A7A", "#B8328F", "#8A6D00", "#5F6472"]
+
+[theme.dark]
+primaryColor = "#5463DB"
+backgroundColor = "#0D0E13"
+secondaryBackgroundColor = "#181A21"
+textColor = "#ECEDF1"
+borderColor = "#292B35"
+greenColor = "#34D399"
+redColor = "#F87171"
+chartCategoricalColors = ["#8792F5", "#F28C45", "#2BB8A5", "#E070BC", "#CDA92B", "#9A9FAD"]

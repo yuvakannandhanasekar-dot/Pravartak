@@ -1,0 +1,80 @@
+import datetime as dt
+import numpy as np
+import pandas as pd
+import streamlit as st
+import ui
+from core import data, planner as P, service as S
+
+t = st.session_state.stock
+price, d0, is_live = ui.start()
+last = (d0 + pd.DateOffset(years=2)).date()
+lo = max(ui.today(), d0.date()) if is_live else d0.date()
+
+a, b, c = st.columns(3)
+qty = int(a.number_input("Number of shares", 1, 10_000_000, 100, key="qty", persist_state="session"))
+buy = b.date_input("Buy on", value=lo, min_value=lo, max_value=last - dt.timedelta(days=5), format="DD/MM/YYYY")
+sell = c.date_input("Sell on", value=min(max(buy, lo) + dt.timedelta(days=180), last), min_value=buy + dt.timedelta(days=1), max_value=last, format="DD/MM/YYYY")
+sc, k = ui.scenario_picker("p")
+with st.expander("Charges, target and buy price"):
+    x = st.columns(4)
+    brk = x[0].number_input("Brokerage % per side", 0.0, 2.5, 0.0, 0.05)
+    stt = x[1].number_input("Securities transaction tax % per side", 0.0, 1.0, 0.1, 0.01)
+    dp = x[2].number_input("Depository fee per sale, ₹", 0.0, 100.0, 15.34)
+    tgt = x[3].number_input("Profit target %", 1.0, 200.0, 15.0, 1.0)
+    own = st.number_input("Your own buy price, ₹ (leave empty to use the forecast)", min_value=0.01, value=None, width=360)
+    st.caption("Stamp duty, exchange fees and GST are included at standard delivery rates. Capital gains tax is not. Check current rates with your broker.")
+costs = P.Costs(brokerage_pct=brk, stt_pct=stt, dp_rs=dp)
+
+r = ui.run(t, pd.Timestamp(sell), price, d0, sc, k)
+X, D = r["all"], r["dates"]
+i, j = S.index_of(D, buy), len(D) - 1
+if i >= j:
+    st.error("There is no trading day between those dates. Choose a later sell date."); st.stop()
+bp = own if own else (price if i == 0 else None)
+e = P.evaluate(X, i, j, qty, costs, bp)
+
+st.subheader(f"{qty:,} shares, bought {D[i]:%d %b %Y}, sold {D[j]:%d %b %Y}")
+with st.container(horizontal=True):
+    st.metric("You pay" if bp else "Expected to pay", ui.rs(e["invested"]), f"{ui.rs(e['buy_price'], 2)} a share", delta_color="off", delta_arrow="off", border=True)
+    st.metric("Typical net profit or loss", ui.rs(e["median"]), f"{e['return_pct']:+.1f}%", border=True, help="Middle outcome after charges, in the weighted blend of all models.")
+    st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), border=True, help="One outcome in ten is worse than this.")
+    st.metric("Good case (1 in 10)", ui.rs(e["p90"]), border=True, help="One outcome in ten is better than this.")
+    st.metric("Chance of any profit", f"{100*e['p_profit']:.0f}%", border=True)
+st.caption(f"Charges of about {ui.rs(e['charges'])} are already taken off.")
+
+bs, bb = P.best_sell(X, i, qty, costs, bp), P.best_buy(X, 0, j)
+hit = P.target_hit(X, i, j, tgt, bp)
+drop = P.target_hit(X, i, j, -tgt, bp)
+st.subheader("The models' better days")
+u, v = st.columns(2)
+with u.container(border=True, height="stretch"):
+    st.markdown(f"**Sell: {D[bs['i']]:%a %d %b %Y}**")
+    if bs["median"] <= 0:
+        st.write(f"No day in this window has a typical profit. The least bad typical result is {ui.rs(bs['median'])}.")
+    else:
+        st.write(f"Typical profit {ui.rs(bs['median'])}, with a {100*bs['p_profit']:.0f}% chance of any profit.")
+    st.caption("This is the end of your window because the models assume slow average growth, so waiting always looks slightly better. It is not a timing signal." if bs["at_end"]
+               else "This day comes from the event you added and the models' growth estimate.")
+with v.container(border=True, height="stretch"):
+    st.markdown(f"**Buy: {D[bb['i']]:%a %d %b %Y}**")
+    if bb["i"] == 0:
+        st.write("No later day has a lower typical price than the first day.")
+        st.caption("With growth assumed, waiting is not expected to help on average. Real prices will still dip on many paths.")
+    else:
+        st.write(f"Typical price {ui.rs(bb['price'], 2)}, {bb['saving_pct']:.1f}% below the first day. Waiting was cheaper in {100*bb['p_cheaper']:.0f}% of simulations.")
+        st.caption("A small saving with a chance near 50% is no better than a coin toss.")
+with st.container(border=True):
+    st.markdown(f"**Selling at a target instead of a date.** The close reaches **+{tgt:.0f}%** ({ui.rs(e['buy_price']*(1+tgt/100), 2)}) at some point in **{100*hit['p']:.0f}%** of simulations"
+                + (f", typically around {D[hit['i']]:%d %b %Y}" if hit["i"] else "") + f". It falls **{tgt:.0f}%** below the buy price at some point in **{100*drop['p']:.0f}%**.")
+
+cv = bs["curve"]
+ui.fan(pd.DataFrame({"Date": D[cv.i], "low": cv.p10, "mid": cv["median"], "high": cv.p90, "Break-even": 0.0}), today_name="Net profit if sold that day", extra=["Break-even"],
+       fmt="₹%,.0f", height=340, alt=f"Net profit by sell day, ending at {ui.rs(e['median'])} with a range from {ui.rs(e['p10'])} to {ui.rs(e['p90'])}")
+
+st.subheader("By model")
+T = pd.DataFrame([{"Model": m, **P.evaluate(x, i, j, qty, costs, bp)} for m, x in r["sims"].items()])
+T["p_profit"] *= 100
+rup = lambda l: st.column_config.NumberColumn(l, format="₹%,.0f")
+st.dataframe(T[["Model", "sell_price", "median", "p10", "p90", "p_profit"]], hide_index=True, alt="Profit or loss by model", column_config={
+    "sell_price": st.column_config.NumberColumn("Predicted sell price", format="₹%,.2f"), "median": rup("Typical net profit"), "p10": rup("Bad case"), "p90": rup("Good case"),
+    "p_profit": st.column_config.NumberColumn("Chance of profit", format="%.0f%%")})

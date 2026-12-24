@@ -1,0 +1,278 @@
+"""Documents the user supplied about a company: adding them, search over their text, and for HDFC Bank their dated events and results, and what analysts' targets imply.
+
+Reports can be added for any company. HDFC Bank's six came first and were checked by hand. Nothing dated after 30 October 2026 is kept, and for that company the app uses nothing later than that day."""
+from __future__ import annotations
+import json, math, os, re, shutil, subprocess, tempfile, uuid
+from collections import Counter
+from functools import lru_cache
+import numpy as np
+import pandas as pd
+from core import data
+
+TICKER = "HDFCBANK.NS"
+GROUP = ("HDFCLIFE.NS", "HDBFS.NS", "HDFCAMC.NS")      # its listed subsidiaries, whose results the bank's filing also gives
+DIR = data.DATA / "files" / "HDFCBANK"
+STOP = "HDFC Bank's data in this app stops at 30 October 2026, so there is no later price, news or result for it."
+
+# the same idea is worded differently in each report, so both the text and the question are put into these words first
+SAME = [(r"net interest margins?|\bnims?\b|\bmargins?\b", " nim "), (r"net interest income|\bnii\b", " nii "), (r"gross (?:npas?|non[- ]?performing (?:assets?|loans?))|\bgnpas?\b", " gnpa npa "), (r"net (?:npas?|non[- ]?performing (?:assets?|loans?))|\bnnpas?\b", " nnpa npa "),
+        (r"bad loans?|non[- ]?performing (?:assets?|loans?)|asset quality|\bnpas?\b", " npa gnpa "), (r"net profits?|profits? after tax|\bpat\b|\bearned a profit", " pat "), (r"profits? before tax|\bpbt\b", " pbt "), (r"earnings per share|\beps\b", " eps "),
+        (r"return on (?:average )?equity|\broae?\b(?<!a)|\broe\b", " roe "), (r"return on (?:average )?assets?|\broa\b", " roa "), (r"capital adequacy(?: ratio)?|\bcrar\b|\bcar\b(?! loan)|capital ratios?", " capitaladequacy "), (r"\bcet[- ]?1\b", " cet1 capitaladequacy "), (r"tier (?:1|i)\b", " tier1 capitaladequacy "),
+        (r"cost[- ]to[- ]income|cost[- /]+income", " costincome "), (r"credit[- ]deposit|loans?[- /]to[- ]deposits?|\bcd ratio|loans?/deposits?|\bldr\b", " creditdeposit "), (r"liquidity coverage(?: ratio)?|\blcr\b", " lcr "), (r"\badvances?\b|\bloans?\b|\blending\b|loan ?book|credit growth", " loan "),
+        (r"\bcasa\b|current (?:and|&) savings?(?: accounts?)?|low[- ]cost deposits?", " casa deposit "), (r"book value|\bbv(?:/sh)?\b|\babv\b", " bookvalue "), (r"target prices?|price targets?|\btp\b|\btargets?\b", " target "), (r"\bratings?\b|\brecommendations?\b|\breco\b", " rating "), (r"chief executive(?: officer)?|\bmd ?(?:&|and)? ?ceo\b|\bmanaging director\b|\bceo\b|\bheads? of\b|\bboss\b|\bmd\b|\b(?:is|who) (?:running|runs|leads|leading|in charge)\b|\brunning (?:the|hdfc)\b", " ceo "),
+        (r"chief financial officer|finance chief|\bcfo\b", " cfo "), (r"chairman|chairperson|\bchair\b", " chairman "), (r"\bstaff\b|employees?|headcount|workforce", " employee "), (r"mortgages?|home loans?|housing loans?", " homeloan loan "), (r"auto loans?|car loans?|vehicle loans?", " auto loan "), (r"slippages?", " slippage "), (r"provisions?|provisioning|credit costs?", " provision "), (r"subsidiar(?:y|ies)|group compan(?:y|ies)", " subsidiary "),
+        (r"foreign (?:institution\w*|investors?|portfolio)|\bfiis?\b|\bfpis?\b", " foreign institution shareholding "), (r"who owns|shareholders?|shareholding|\bowners?(?:hip)?\b|promoters?", " shareholding "), (r"dividends?|\bdps\b", " dividend "), (r"lawsuits?|\bsued\b|legal case|class[- ]action|litigation", " lawsuit "), (r"dubai|\bdfsa\b|\bdifc\b|\bat-?1\b", " dubai "), (r"estimates?|forecasts?|expected|projections?|guidance", " estimate "),
+        (r"\btrack record\b|\breliab\w+|\baccura\w+|how (?:right|wrong)\b|came true", " reliable "), (r"\brisks?\b|\bconcerns?\b|\bthreats?\b|\bweakness\w*", " risk "), (r"\bstrengths?\b|\bpositives?\b", " strength "), (r"price[- ]to[- ]earnings?|\bp/?e\b(?: ratio)?", " pe valuation "), (r"\bp/a?bv?\b|price[- ]to[- ]book", " pb valuation bookvalue "), (r"motilal(?: oswal)?|\bmosl\b", " motilal "), (r"idbi(?: capital)?", " idbi "), (r"anand rathi", " anandrathi "), (r"icici direct|icici securities", " icicidirect "), (r"\bagm\b", " meeting ")]
+SAME = [(re.compile(a, re.I), b) for a, b in SAME]
+COMMON = frozenset("the a an and or of for in on at to is are was were be been by with from as it its this that these those what which who whom how much many did do does has have had will would can could should about tell me my give show say says said please hdfc bank banks hdfcb limited ltd "
+                   "stock share company i you we they he she their there than then also any all more most not no if so work doing perform performed performing happen happened happening going forward last now current currently latest recent into over under up down per rs inr bn crore billion".split())
+DATE = re.compile(r"(?:19|20)\d\d|january|february|march|april|may|june|july|august|september|october|november|december")      # on nearly every page, so they say little
+WHO = {"motilal": "mosl", "idbi": "idbi", "anandrathi": "anand", "icicidirect": "icici"}
+FUND = re.compile(r"\bnims?\b|margin|\bnii\b|interest income|\bg?n?npas?\b|bad loans?|non[- ]?performing|asset quality|\bpat\b|(?:net|quarterly|annual|yearly) profit|profit (?:after|before|growth|in|for|of|rise|fall|grow)|\bprofits?\b(?!.*\b(?:shares|sell|buy|bought)\b)|earnings|\beps\b|revenue|\bincome\b|deposits?\b|"
+                  r"\badvances\b|\bloans?\b|lending|\bcasa\b|\bro[ae]\b|return on (?:equity|assets)|capital (?:adequacy|ratio)|\bcet|\btier\b|\blcr\b|liquidity|provision|slippage|credit (?:cost|growth)|cost[- ](?:to|income)|\bcosts?\b of|book value|valuation|\bp/|target price|price target|\btargets?\b|broker|analyst|\brating|motilal|\bidbi\b|anand rathi|"
+                  r"icici direct|\bceo\b|\bcfo\b|\bmd\b|chairman|chief|management|leader|director|executive|bagchi|jagdishan|bharucha|chakraborty|vaidyanathan|puneet|rajiv|lawsuit|class[- ]action|dubai|difc|dfsa|\bat-?1\b|msrdc|governance|scandal|subsidiar|hdb\b|\bergo\b|\bamc\b|shareholding|who owns|promoter|\bfiis?\b|"
+                  r"branch|\batms?\b|employee|staff|headcount|balance sheet|quarter|\bq[1-4]\b|\bfy ?'?\d\d|results?\b|dividend|floating|insurance|fcnr|rbi\b|repo|\bfees?\b|strength|weakness|\brisks\b|challenge|strategy|outlook|merger|segment|treasury|wholesale|retail|corporate|\bsme\b|mortgage|home loan|gold loan|"
+                  r"business|auditor|consolidated|standalone|\bfiles?\b|\breports?\b|documents?\b|filing|crr\b|nifty valuation|monsoon|fund managers?", re.I)
+
+
+def has(ticker: str | None) -> bool:
+    return ticker == TICKER and (DIR / "passages.json").exists()
+
+
+def _dir(ticker: str):
+    return data.DATA / "files" / ticker.removesuffix(".NS")
+
+
+@lru_cache(64)
+def passages(ticker: str = TICKER) -> list[dict]:
+    own = json.loads((DIR / "passages.json").read_text(encoding="utf-8")) if has(ticker) else []
+    return own + _added(ticker)["passages"]
+
+
+def _added(ticker: str) -> dict:
+    p = _dir(ticker) / "added.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"documents": [], "passages": []}
+
+
+def documents(ticker: str) -> list[dict]:
+    """Reports the user added for a company through the app."""
+    return _added(ticker)["documents"]
+
+
+def _save(ticker: str, d: dict) -> None:
+    p = _dir(ticker) / "added.json"; p.parent.mkdir(parents=True, exist_ok=True); new = p.with_suffix(".tmp")
+    new.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(new, p); passages.cache_clear(); _index.cache_clear()
+
+
+def _reader() -> str:
+    here = shutil.which("pdftotext"); git = shutil.which("git")
+    if here: return here
+    for root in [os.path.dirname(os.path.dirname(git))] * bool(git) + ["C:/Program Files/Git"]:
+        for sub in ("ucrt64", "mingw64", "."):
+            if os.path.exists(f := os.path.join(root, sub, "bin", "pdftotext.exe")): return f
+    raise ValueError("The program that reads PDFs, pdftotext, was not found. It comes with Git for Windows.")
+
+
+CELL = re.compile(r"\(?[-+₹$]?\s?[\d,]*\.?\d+\)?\s?(?:%|x|bps)?|-{1,2}|n\.?a\.?|nm", re.I)
+
+
+def _tables(page: str) -> list[str]:
+    """Rows of figures, each written out with its own column names where the headings line up."""
+    out, head, gap = [], [], 0
+    for line in page.splitlines():
+        c = [x.strip() for x in re.split(r"\s{2,}", line.strip()) if x.strip()]
+        gap += bool(c)
+        if gap > 4: head = []      # too far from its headings to be sure they still apply
+        if len(c) < 2: continue
+        nums = [x for x in c[1:] if CELL.fullmatch(x)]; dates = [x for x in c if re.search(r"(?:19|20)\d\d|\b[1-4]Q|\bQ[1-4]|FY ?'?\d\d|\d\d[EA]\b|yoy|qoq", x, re.I)]
+        if len(dates) >= 2 and len(dates) >= len(c) - 1:
+            head, gap = dates, 0
+        elif len(nums) >= 2 and len(nums) == len(c) - 1 and re.search(r"[A-Za-z]{2}", c[0]):
+            out.append(f"{c[0]}: " + ("; ".join(f"{h} {v}" for h, v in zip(head, nums)) if len(head) == len(nums) else "columns not identified, " + " | ".join(nums))); gap = 0
+    return out
+
+
+def read_pdf(raw: bytes) -> list[dict]:
+    """A PDF's text as passages: paragraphs in reading order, and rows of figures."""
+    if not raw.startswith(b"%PDF"): raise ValueError("That file is not a PDF.")
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "in.pdf"); open(f, "wb").write(raw)
+        def run(*a):
+            try:
+                r = subprocess.run([_reader(), *a, "-enc", "UTF-8", f, "-"], capture_output=True, timeout=90)
+            except subprocess.TimeoutExpired:
+                raise ValueError("Reading that PDF took too long.") from None
+            if r.returncode: raise ValueError("That PDF could not be read. It may be damaged or protected by a password.")
+            return r.stdout.decode("utf-8", "replace").split("\f")
+        prose, rows = run(), run("-table")
+    if sum(len(re.findall(r"[A-Za-z]{3,}", p)) for p in prose) < 40:
+        raise ValueError("No readable text was found. The PDF is probably a scan made of pictures.")
+    out = []
+    for n, p in enumerate(prose, 1):
+        block = ""
+        for para in [re.sub(r"\s+", " ", x).strip() for x in re.split(r"\n\s*\n", p)]:
+            w = re.findall(r"[A-Za-z]{3,}", para)
+            if len(w) < 6 or len(w) < .35 * len(para.split()): continue
+            for s in re.findall(r".{1,900}(?:\s|$)", para):
+                if len(block) + len(s) > 1000 and block: out.append({"page": n, "title": "", "text": block.strip(), "kind": "text"}); block = ""
+                block += " " + s
+        if block.strip(): out.append({"page": n, "title": "", "text": block.strip(), "kind": "text"})
+        r = _tables(rows[n - 1]) if n <= len(rows) else []
+        out += [{"page": n, "title": "", "text": "\n".join(r[i:i + 25]), "kind": "table"} for i in range(0, len(r), 25)]
+    return out
+
+
+def add(ticker: str, raw: bytes, title: str, date) -> dict:
+    """Adds one report to a company. Returns how much was read, and whether the company is named in it."""
+    date = pd.Timestamp(date)
+    if date > data.CUTOFF: raise ValueError("Only reports dated up to 30 October 2026 can be added, so that nothing later reaches the assistant.")
+    title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; P = read_pdf(raw)
+    if len(P) > 1500: raise ValueError("That PDF is too long. Add only the part you need.")
+    d = _added(ticker); i = uuid.uuid4().hex[:8]
+    if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
+    name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
+    info = {"id": i, "title": title, "date": str(date.date()), "pages": max(p["page"] for p in P), "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
+    d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d)
+    return info
+
+
+def remove(ticker: str, doc: str) -> None:
+    d = _added(ticker); _save(ticker, {"documents": [x for x in d["documents"] if x["id"] != doc], "passages": [p for p in d["passages"] if p["file"] != doc]})
+
+
+@lru_cache(4)
+def _table(name: str) -> pd.DataFrame:
+    x = pd.read_csv(DIR / f"{name}.csv"); return x.assign(**{c: pd.to_datetime(x[c]) for c in ("date", "ended", "known") if c in x})
+
+
+def events(ticker: str) -> pd.DataFrame:
+    """Dated company events from the files, with where each one comes from."""
+    if not has(ticker):
+        return pd.DataFrame(columns=["date", "title", "what_happened"])
+    e = _table("events"); return e.assign(what_happened=e.what_happened + " (" + e.source + ", page " + e.page.astype(str) + ")")[["date", "title", "what_happened"]]
+
+
+def quarters(ticker: str) -> pd.DataFrame | None:
+    return _table("quarters") if has(ticker) else None
+
+
+def targets(ticker: str) -> pd.DataFrame | None:
+    return _table("targets") if has(ticker) else None
+
+
+# ---------- search ----------
+
+def words(s: str) -> list[str]:
+    s = re.sub(r"\bq([1-4])\s*-?\s*fy\s*'?\s*(?:20)?(\d\d)e?\b", r" q\1fy\2 q\1 fy\2 ", s.lower()); s = re.sub(r"\bfy\s*'?\s*(?:20)?(\d\d)e?\b", r" fy\1 ", s)
+    for rx, to in SAME:
+        s = rx.sub(to, s)
+    out = []
+    for w in re.findall(r"[a-z][a-z0-9]*|\d{4}", s):
+        if w in COMMON or len(w) < 2: continue
+        for end in ("ings", "ing", "ies", "ed", "es", "s"):
+            if len(w) > len(end) + 3 and w.endswith(end) and not w.endswith("ss"): w = w[:-len(end)] + ("y" if end == "ies" else ""); break
+        out.append(w)
+    return out
+
+
+@lru_cache(64)
+def _index(ticker: str = TICKER):
+    D = [Counter(words(p["title"] + " ") * 2 + words(p["text"])) for p in passages(ticker)]
+    df = Counter(w for d in D for w in d); n = len(D); size = np.array([sum(d.values()) for d in D], float)
+    return D, {w: math.log(1 + (n - c + .5) / (c + .5)) for w, c in df.items()}, size / size.mean()
+
+
+def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
+    """The passages that best match a question (BM25 word matching), best first, with a score."""
+    if not passages(ticker):
+        return []
+    q = list(dict.fromkeys(words(question))); D, idf, size = _index(ticker); P = passages(ticker)
+    if not q:
+        return []
+    who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
+    old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
+    for i, p in enumerate(P):
+        s = sum(idf[w] * (.4 if DATE.fullmatch(w) else 1) * D[i][w] * 2.2 / (D[i][w] + 1.2 * (.4 + .6 * size[i])) for w in q if w in D[i])
+        if s:
+            s *= p["weight"] * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1); out.append((s, i))
+    out.sort(key=lambda x: (-x[0], x[1])); best = [P[i] | {"score": round(float(s), 2), "text": _rows(P[i], q, idf)} for s, i in out[:k] if s >= .35 * out[0][0]]
+    return best
+
+
+def _rows(p: dict, q: list[str], idf: dict, most: int = 7) -> str:
+    """Only the rows of a table that the question is about, so that a small model is not given forty rows to misread."""
+    L = p["text"].splitlines()
+    if p["kind"] != "table" or len(L) <= most:
+        return p["text"]
+    s = [sum(idf.get(w, 0) for w in set(words(x.split(":")[0])) if w in q) for x in L]
+    keep = sorted(sorted(range(len(L)), key=lambda i: -s[i])[:most]) if max(s) else range(most)
+    return "\n".join(L[i] for i in keep if not max(s) or s[i] > 0)
+
+
+APP = re.compile(r"\b(?:your|this|the|which|what) (?:ai |forecast |prediction )?models?\b|\bapp\b|\bgbm\b|\babm\b|heston|merton|arima|garch|regime|hybrid|backtest|simulat", re.I)
+PRICE = re.compile(r"forecast|predict|\bprice (?:on|in|by|today|tomorrow|now)|today'?s? price|latest price|current price|\b(?:open|close|closed|closing|high|low|volume)\b|full history|score ?-?(?:sheet|card)|next (?:week|month|year)|\d+ *(?:shares|days?|weeks?|months?)\b|\bbuy\b|\bsell\b|volatil", re.I)
+
+
+def relevant(question: str) -> bool:
+    """Should the passages be looked up for this question? Yes, unless it is plainly about the models or a price."""
+    return not APP.search(question) and (asks(question) or not PRICE.search(question)) and bool(search(question, 1))
+
+
+def asks(question: str) -> bool:
+    """Is this about the company's business, results, people or analysts, rather than its share price record or the models?"""
+    if re.search(r"\d+ *(shares|stocks|units|qty)|\b(buy|bought|sell) \d", question, re.I):
+        return False
+    return bool(FUND.search(re.sub(r"\bhdfc (bank|life|ergo|securities)\b", " ", question, flags=re.I)))
+
+
+def where(p: dict) -> str:
+    return f"{p['source']}, {pd.Timestamp(p['date']):%d %B %Y}, page {p['page']}"
+
+
+def shown(P: list[dict]) -> list[dict]:
+    return [{"source": where(p), **({"title": p["title"]} if p["title"] else {}), "text": p["text"]} for p in P]
+
+
+def lookup(question: str, k: int = 5) -> dict:
+    """What the assistant's tool returns."""
+    r = search(question, k)
+    return {"company": "HDFC Bank", "passages": shown(r),
+            "note": "From documents the user supplied, none later than 30 October 2026. FY27 runs from April 2026 to March 2027, and Q2 FY27 is July to September 2026. ₹1 billion is ₹100 crore. Figures marked estimate are analysts' opinions. IDBI Capital's pages 2 to 4 report what the bank's management said on its results call." if r else "The six files say nothing about this. Say so."}
+
+
+def answer(question: str) -> str | None:
+    """Basic mode: the best matching passages themselves, with their sources."""
+    r = search(question)
+    if not r or r[0]["score"] < 2:
+        return None
+    top = [p for p in r if p["kind"] == "checked" and p["score"] >= .7 * r[0]["score"]]      # a checked summary reads better than a cut paragraph
+    r = top[:1] + [p for p in r[:1] if not top or p["id"] != top[0]["id"]]
+    row = lambda p: "\n".join(f"- {x}" for x in p["text"].splitlines()) if "\n" in p["text"] else p["text"]
+    return "**What the supplied files say about HDFC Bank**\n\n" + "\n\n".join((f"**{p['title']}**\n\n" if p["title"] else "") + f"{row(p)}\n\n*Source: {where(p)}*" for p in r)
+
+
+# ---------- what the analysts' targets add to the forecast ----------
+
+@lru_cache(4)
+def view(ticker: str) -> dict | None:
+    """Turns the current 12-month targets into a small change in assumed yearly growth.
+
+    Past targets in the files are compared with the price a year later. Today's targets are lowered by the average miss, then weighed against
+    the models' own growth estimate by how uncertain each one is. All prices are from on or before 30 October 2026."""
+    if not has(ticker):
+        return None
+    from core import record, service as S
+    from core.models import TAU
+    T, h, p = targets(ticker), record.hist(ticker).Close.loc[:data.CUTOFF], S.params(ticker)
+    now = T[(T.date > data.CUTOFF - pd.DateOffset(months=3))].sort_values("date").groupby("broker").tail(1)
+    old = T[T.date + pd.DateOffset(years=1) <= data.CUTOFF]; old = old.assign(later=[float(h.loc[:d + pd.DateOffset(years=1)].iloc[-1]) for d in old.date]); old["miss"] = np.log(old.later / old.target)
+    m = old.groupby(old.date.dt.to_period("M")).miss.mean()      # targets set in the same month share one outcome, so they count once
+    bias, spread = float(m.mean()), float(m.std(ddof=1)); claimed = float(np.log(now.target / p.s0).mean()); adjusted = claimed + bias
+    own = TAU ** 2 * (1 - p.weight); w = own / (own + spread ** 2 * (1 + 1 / len(m)))      # uncertainty of the models' estimate against that of the targets
+    return {"now": now, "past": old, "claimed": claimed, "bias": bias, "spread": spread, "adjusted": adjusted, "weight": w, "before": p.mu_log, "shift": w * (adjusted - p.mu_log), "after": p.mu_log + w * (adjusted - p.mu_log), "cases": len(m)}
+
+
+def drift(ticker: str, days: int) -> np.ndarray | None:
+    """The extra log growth per day; a 12-month target says nothing about later days, so it stops after a year."""
+    v = view(ticker)
+    return None if v is None else np.where(np.arange(days) < 252, v["shift"] / 252, 0.0)

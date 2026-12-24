@@ -1,0 +1,39 @@
+{
+ "10 months->21": {
+  "rank_corr": 0.048,
+  "t": 1.77,
+  "periods": 129,
+  "error_no_change": 6.81,
+  "error_with_trend": 6.81
+ },
+ "10 months->63": {
+  "rank_corr": 0.099,
+  "t": 2.26,
+  "periods": 43,
+  "error_no_change": 12.37,
+  "error_with_trend": 12.34
+ },
+ "1 month->21": {
+  "rank_corr": 0.046,
+  "t": 1.8,
+  "periods": 138,
+  "error_no_change": 6.72,
+  "error_with_trend": 6.72
+ },
+ "1 month->63": {
+  "rank_corr": 0.054,
+  "t": 1.47,
+  "periods": 46,
+  "error_no_change": 11.93,
+  "error_with_trend": 11.91
+ },
+ "nov_2026": {
+  "year": -0.29,
+  "oct": -0.25,
+  "industries": 20
+ },
+ "nifty": {
+  "year": -11.83,
+  "october": 1.91
+ }
+}
