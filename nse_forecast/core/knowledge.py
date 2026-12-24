@@ -364,6 +364,14 @@ def supplied_files(t):
             "For HDFC Bank, nothing after 30 October 2026 is used, so its forecasts always start from that day's close.")
 
 
+def searching(t):
+    return ("The assistant uses **retrieval-augmented generation (RAG)** for every stock: it finds the relevant text first, then answers from it.\n\n"
+            "1. **Library:** each stock's business description, accounts, people, owners, yearly prices, events and shocks are written out as short passages with their source. PDF reports you add are split into passages with page numbers.\n"
+            "2. **Search:** your question is matched to the passages by word matching (BM25) with a list of synonyms. A question such as *which companies make solar panels* searches the descriptions of all companies.\n"
+            "3. **Answer:** the best passages go to Qwen or Claude, which answer from them. Basic mode shows the passages themselves.\n\n"
+            "It matches words, not meanings, and uses no embeddings or vector database, so different wording can miss something. **It never changes the price forecasts.**")
+
+
 def company_accounts(t):
     f = company.table()
     if not len(f): return "Company accounts have not been downloaded to this copy of the app."
@@ -402,7 +410,8 @@ def annual_reports(t):
 
 # (title, answer, words and phrasings that point to it)
 TOPICS = [
-    ("The supplied files", supplied_files, "which files does the app use; which files were used; which documents does the app use; what files do you have; what files were added supplied uploaded; how do the files reports pdfs change affect the forecast prediction model; rag retrieval search documents; do analyst broker targets change the forecast model"),
+    ("The supplied files", supplied_files, "which files does the app use; which files were used; which documents does the app use; what files do you have; what files were added supplied uploaded; how do the files reports pdfs change affect the forecast prediction model; do analyst broker targets change the forecast model"),
+    ("How the assistant searches", searching, "where is rag used; how does retrieval augmented generation work; is rag used for all stocks; rag pipeline architecture; how does the assistant search find its answers; does it use embeddings or a vector database"),
     ("Company accounts and reports", company_accounts, "which company accounts does the app have; where do the revenue profit debt figures come from; how do i add upload a pdf report for another company; do the accounts fundamentals change affect the forecast prediction; how many pages can a pdf have; how large a file can it read"),
     ("The forecast diary", diary_answer, "what is the forecast diary; how does the diary work; diary results score scored so far; are my forecasts saved recorded; when are saved forecasts scored; track record of saved forecasts"),
     ("Cautious prices and resized ranges", cautious, "was a more cautious middle price tested; were resized ranges tested; do resized ranges help; does resizing the range help; calibration test; shrink middle price towards today"),

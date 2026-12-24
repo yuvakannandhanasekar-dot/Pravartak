@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 import ui
-from core import company as C, data, files
+from core import company as C, data, files, rag
 
 t = st.session_state.stock
 co = data.companies().loc[t]
@@ -33,6 +33,16 @@ else:
         st.caption(f"Amounts in {'₹ crore' if C.currency(t) == 'INR' else 'US\\$ million'}, from Yahoo Finance. Only results announced by 30 October 2026 are included." + (" **Yahoo has no newer quarters for this company.**" if kind == "Quarterly" and x.Ended.iloc[0] < pd.Timestamp("2026-06-30") else ""))
     else:
         st.write("No results are available.")
+
+st.subheader("Search this company's records")
+if ask := st.text_input("What to look for", key="c_search", placeholder="For example: exports, covid, dividends paid", max_chars=200, help="Searches the business description, accounts, people, price history, events and any reports you added. The assistant uses the same search."):
+    if found := rag.everything(ask, t):
+        for p in found:
+            with st.container(border=True):
+                st.markdown(f"**{p['title']}**\n\n" + ("\n".join(f"- {x}" for x in p["text"].splitlines()) if "\n" in p["text"] else p["text"]).replace("$", "\\$"))
+                st.caption(f"Source: {p['source']}")
+    else:
+        st.write(f"Nothing about that was found in the records on {co.Name}.")
 
 st.subheader("Reports for the assistant")
 if files.has(t):

@@ -32,7 +32,7 @@ def test_tool_loop():
     assert out == "It was placed under a moratorium." and steps == ["problem_history", "event_drift"]
     h, first = seen[0]
     assert first["model"] == A.MODEL and first["fallbacks"] == "default" and "server-side-fallback-2026-07-01" in h["anthropic-beta"]
-    assert "thread" not in first and len(first["tools"]) == 16
+    assert "thread" not in first and len(first["tools"]) == 17
     res = json.dumps(seen[1][1]["messages"][-1]["content"])
     assert "moratorium" in res.lower() and "Choose from" in res
 

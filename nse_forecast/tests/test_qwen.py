@@ -54,7 +54,7 @@ def test_tool_loop_uses_real_data_and_streams(ollama):
     assert ask(on_step=lambda n, a: steps.append(n), on_text=text.append) == "It was put under a moratorium."
     assert steps == ["problem_history", "daily_record"] and text == ["It was put under ", "It was put under a moratorium."]
     a, b = ollama["seen"]; tools = [m for m in b["messages"] if m["role"] == "tool"]
-    assert len(a["tools"]) == 16 and a["think"] is False and a["messages"][0]["role"] == "system"
+    assert len(a["tools"]) == 17 and a["think"] is False and a["messages"][0]["role"] == "system"
     assert "moratorium" in tools[0]["content"].lower() and "error" in tools[1]["content"] and "no tool called" in tools[2]["content"]
 
 

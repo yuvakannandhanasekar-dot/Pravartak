@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json, re, time, urllib.error, urllib.request
 import pandas as pd
-from core import assistant as A, company, files, knowledge as K, record
+from core import assistant as A, company, files, knowledge as K, rag, record
 
 BASE = "http://127.0.0.1:11434"      # this computer only
 ROUNDS = 8
@@ -24,7 +24,7 @@ Rules for using the tools:
 - For today's or the latest price, call daily_record with today's date: it has closing prices up to today, although the forecast models learned only up to 30 October 2026.
 - The app has no data on treasury bills, bonds, deposits, mutual funds or crypto. Say so, and do not answer about the selected stock instead.
 - If a tool returns an error, fix the input and try once more, or tell the user what is missing.
-- For a company's sales, profit, debt, valuation, people, owners or business, use company_files with its symbol; to rank companies by such figures, compare_companies. Copy amounts with their unit (₹ crore or US$ million) and never convert them. These accounts do not say why a figure changed, so never give a reason.
+- For a company's sales, profit, debt, valuation, people, owners or business, use company_files with its symbol; to rank companies by such figures, compare_companies; to find which companies make or do something, search_companies. Copy amounts with their unit (₹ crore or US$ million) and never convert them. These accounts do not say why a figure changed, so never give a reason.
 - For HDFC Bank, answer only from company_files, daily_record and the other tools. It has nothing after 30 October 2026, not even a price for today: say so if asked. FY27 runs from April 2026 to March 2027.
 - Answer the question in the first sentence, then add only what matters. Stay under 120 words unless asked for detail. Do not list every model unless asked, and do not offer further options at the end."""
 
@@ -165,7 +165,7 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
     part = files.direct(q, named[0] if named else None)
     if k := None if part else known(q, pd.Timestamp(today), sel[1] if sel else None):
         on_step(k[0], k[1]); msgs[-1]["content"] += "\n\nRecorded facts, already looked up. Answer from these:\n" + json.dumps(k[2], ensure_ascii=False)
-    r = company.rank_question(q); own = bool(re.search(r"\bdiary\b", q, re.I)) and not r; doc = not own and not r and files.has(named[0] if named else None) and not files.APP.search(q)
+    r = company.rank_question(q); own = bool(re.search(r"\bdiary\b", q, re.I)) and not r; mk = rag.companies(q) if not (part or own or r) and rag.market(q) and not A.K.MODEL_WORDS.search(q) else None; doc = not own and not r and not mk and files.has(named[0] if named else None) and not files.APP.search(q)
     if part:
         on_step("company_files", {"symbol": named[0]}); looked_up = True
         msgs[-1]["content"] += "\n\nText from a report the user added, already looked up. Answer from this only, name the report and page, and copy figures exactly, without adding ₹ or any unit the text does not give:\n" + json.dumps(company.lookup(named[0], q), ensure_ascii=False)
@@ -190,6 +190,9 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
                 pass
     elif r:
         on_step("compare_companies", {}); msgs[-1]["content"] += "\n\nRanking from company accounts, already worked out. Answer from it, in this order, and copy figures exactly:\n" + json.dumps(r, ensure_ascii=False); looked_up = True
+    elif mk:
+        on_step("search_companies", {}); looked_up = True
+        msgs[-1]["content"] += "\n\nCompanies found by searching what every company does, already looked up. Answer from these: name the ones that really do what was asked, leave out any that only use or supply it. Say that companies_found companies matched and that these are the closest, not the full list. Do not recommend any:\n" + json.dumps(mk, ensure_ascii=False)
     elif named and named[0] in files.GROUP and files.has(files.TICKER) and not files.APP.search(q) and re.search(r"profit|income|revenue|result|doing|perform|stake|premium|\baum\b|quarter|business", q, re.I):
         on_step("company_files", {}); msgs[-1]["content"] += "\n\nPassages from HDFC Bank's files about this company, a subsidiary that is also listed on the NSE, so say nothing about it being unlisted. Answer from these, and look up prices only if asked. Name the source and date, and copy figures exactly:\n" + json.dumps(files.lookup(q), ensure_ascii=False); looked_up = True
         if company.asks(q): msgs[-1]["content"] += "\n\nThe company's own accounts:\n" + json.dumps(company.lookup(named[0], q), ensure_ascii=False)
@@ -199,6 +202,9 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
             on_step("company_files", {"symbol": t}); msgs[-1]["content"] += f"\n\nFacts about {A.data.companies().Name[t]} ({t}){_also(q, t)}:\n" + json.dumps(company.lookup(t, q, 4 if len(some) == 1 else 2, len(some) > 1), ensure_ascii=False)
         if len(some) > 1: msgs[-1]["content"] += "\n\nThe companies in order on each measure. Use this to say which is higher:\n" + "\n".join(company.side_by_side(some))
         msgs[-1]["content"] += "\n\nAnswer from these facts. Copy figures and units exactly, say which quarter or year they are for, and name the source (company accounts on Yahoo Finance, or the added report with its date). If they do not answer the question, say the app does not have it. Do not give reasons that are not stated."
+    elif named and not k and not files.APP.search(q) and not A.K.MODEL_WORDS.search(q) and not files.PRICE.search(q) and (x := rag.search(q, named[0], 5)):
+        on_step("company_files", {"symbol": named[0]}); looked_up = True
+        msgs[-1]["content"] += f"\n\nThe best matching records about {A.data.companies().Name[named[0]]} ({named[0]}), already looked up. Answer from these if they cover the question, copy figures exactly and name the source. If they do not, use a tool:\n" + json.dumps(rag.shown(x), ensure_ascii=False)
     else: looked_up = False
     run = {t.name: t for t in A._wrap()}
     tools = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}} for t in run.values()]

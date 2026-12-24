@@ -10,6 +10,7 @@ data/files/
 data/accounts.parquet
 data/profiles.parquet
 data/fundamentals.parquet
+data/company_words.json
 # holds figures copied from broker reports
 build/hdfc_files.py
 # your own diary entries and scores

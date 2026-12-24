@@ -250,7 +250,9 @@ def lookup(t: str, question: str, k: int = 4, comparing: bool = False) -> dict:
     if PARTS["quarters"][0] in got and len(q) > 1 and (np.diff(q[-5:]) > np.timedelta64(100, "D")).any(): got[PARTS["quarters"][0]].append("At least one quarter in between is missing from the data")
     if PARTS["quarters"][0] in got and len(q) and q[-1] < pd.Timestamp("2026-06-30"): got[PARTS["quarters"][0]].append(f"The newest quarter held is the one to {q[-1]:%B %Y}: later ones are missing from the data, so say this is not the latest")
     odd = {"caution": "Some of Yahoo's figures for this company contradict each other, so treat its figures with care. Say so."} if t in table().index and bool(table().odd[t]) else {}
-    return {"company": name, "symbol": t, **got, **({"not_available": empty} if empty else {}), **({"passages_from_reports_the_user_added": files.shown(p)} if p else {}), **odd, "note": NOTE}
+    from core import rag
+    more = rag.shown(rag.search(question, t, 3)) if not any(re.search(rx, question, re.I) for _, _, rx in PARTS.values()) else []      # none of the headings was asked for by name
+    return {"company": name, "symbol": t, **({"best_matching_records": more} if more else {}), **got, **({"not_available": empty} if empty else {}), **({"passages_from_reports_the_user_added": files.shown(p)} if p else {}), **odd, "note": NOTE}
 
 
 def answer(t: str, q: str) -> str | None:
