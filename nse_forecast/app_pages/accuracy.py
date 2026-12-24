@@ -44,3 +44,10 @@ q = json.loads((data.DATA / "trend_test.json").read_text())
 z = q["10 months->63"]
 st.write(f"**Not enough to use.** Tilting forecasts towards industries that did well over the past ten months changed the typical three-month error from {z['error_no_change']:.2f}% to {z['error_with_trend']:.2f}%, tested since 2015. "
          f"In November 2026 the industries that had led during the year tended to lag (rank correlation {q['nov_2026']['year']:+.2f}). So 2026 trends are shown on the Events and drivers page, but do not move the predicted prices.")
+
+st.subheader("Do annual results help?")
+a = json.loads((data.DATA / "accounts_test.json").read_text())
+st.write("**No, so they do not move the predicted prices.** Profit, growth, margins, debt, cash flow and valuation were tested on past dates since September 2023, using only results that were already public.")
+st.dataframe([{"Forecast length": l, "Error without": a[d]["error_without"], "Error with": a[d]["error_with"], "Dates improved": f"{a[d]['dates_better']} of {a[d]['tests']}"} for d, l in (("63", "3 months"), ("126", "6 months"), ("252", "1 year"))],
+             hide_index=True, alt="Forecast error with and without annual results", column_config={c: st.column_config.NumberColumn(format="%.2f%%") for c in ("Error without", "Error with")})
+st.caption("Both columns start from the typical stock's actual move, so they show only whether accounts help tell stocks apart. The test periods overlap and cover about three years, and only stocks still listed today are included.")

@@ -31,7 +31,7 @@ You can also paste a key under Connection on the Assistant page; it stays in mem
 
 ## Company accounts and added reports
 
-`python -m build.company_data` downloads accounts and profiles for every company from Yahoo Finance (about 45 minutes; it can be stopped and run again) and writes `accounts.parquet`, `profiles.parquet` and `fundamentals.parquet`. `pack` after the command only rebuilds the three tables. Results count only if announced by 30 October 2026; without a date, the legal deadline is assumed (45 days, or 60 after March). `core/company.py` answers from them and ranks companies. They do not change the forecasts. The downloaded tables are not in git; run the command to create them.
+`python -m build.company_data` downloads accounts and profiles for every company from Yahoo Finance (about 45 minutes; it can be stopped and run again) and writes `accounts.parquet`, `profiles.parquet` and `fundamentals.parquet`. `pack` after the command only rebuilds the three tables. Results count only if announced by 30 October 2026; without a date, the legal deadline is assumed (45 days, or 60 after March). `core/company.py` answers from them and ranks companies. They do not change the forecasts: `python -m build.accounts_test` tested yearly accounts on past dates and they did not reduce the error (`data/accounts_test.json`, shown on the Accuracy page). The downloaded tables are not in git; run the command to create them.
 
 PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. Scanned PDFs without text are refused.
 

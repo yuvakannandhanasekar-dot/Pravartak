@@ -46,7 +46,7 @@ for d in files.documents(t):
 if msg := st.session_state.pop("c_msg", None):
     (st.success if msg[0] else st.warning)(msg[1])
 with st.form("c_add", clear_on_submit=True):
-    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=30, help="For example a results filing, annual report or broker report. It stays on this computer.")
+    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=80, help="For example a results filing, annual report or broker report. It stays on this computer.")
     a, b = st.columns(2)
     title = a.text_input("Name", placeholder="For example: Q2 FY27 results filing", max_chars=80)
     when = b.date_input("Date of the report", None, min_value="2000-01-01", max_value=data.CUTOFF.date(), format="DD/MM/YYYY", help="Up to 30 October 2026, so that nothing later reaches the assistant.")

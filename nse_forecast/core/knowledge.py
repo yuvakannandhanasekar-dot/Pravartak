@@ -92,7 +92,7 @@ def hybrid(t):
     q = json.loads((data.DATA / "blend_test.json").read_text())["hybrid_macro"]["63"]
     x = ("**The machine-learning hybrid** first uses statistical methods to measure a stock's state, such as current volatility and a Kalman-filter trend. It feeds these, with momentum, beta, industry strength and trading value, into LightGBM decision trees, heavily restricted to avoid memorising the past. "
          f"One model learns from all stocks together. It had the lowest typical error of the eight models at every length tested, by a small margin.\n\nMacro features (crude, rupee, gold, yields, VIX, market regime) were tested and left out: they raised its three-month error from {q['without']:.1f}% to {q['with']:.1f}%. "
-         "Company accounts are not used because the app has no history of them.")
+         "Company accounts are left out too, because they did not reduce the error in tests.")
     h = S.params(t).hybrid if t else None
     if h:
         a, b, c = (100 * np.expm1(h["q"][i][2]) for i in range(3))
@@ -368,13 +368,23 @@ def company_accounts(t):
     if not len(f): return "Company accounts have not been downloaded to this copy of the app."
     return (f"The app holds accounts for **{f.profit.notna().sum():,} companies** from Yahoo Finance: about five quarters and four years of sales, profit, debt and cash flow, plus valuation, senior people, owners and what each company does. Only results announced by 30 October 2026 are used. When no announcement date is known, the app assumes the legal deadline for publishing.\n\n"
             "Ask about any company, or compare them, for example *which IT company earns the most*. Yahoo has gaps and occasional mistakes, and it does not explain results.\n\n"
-            "You can add your own PDF reports for any company on the **Company files** page, and the assistant will search them. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because its effect on future prices has not been tested.")
+            "You can add your own PDF reports for any company on the **Company files** page, and the assistant will search them. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because yearly accounts did not make past forecasts more accurate.")
+
+
+def annual_reports(t):
+    q = json.loads((data.DATA / "accounts_test.json").read_text())
+    return ("**Annual reports do not change the predicted prices, because yearly results did not make past forecasts more accurate.** The app tested profit, sales growth, margins, return on equity, debt, cash flow and valuation, using only results already public on each past date:\n\n"
+            "| Forecast length | Error without accounts | Error with accounts | Dates improved |\n|---|---|---|---|\n" +
+            "\n".join(f"| {l} | {q[d]['error_without']:.2f}% | {q[d]['error_with']:.2f}% | {q[d]['dates_better']} of {q[d]['tests']} |" for d, l in (("63", "3 months"), ("126", "6 months"), ("252", "1 year"))) +
+            "\n\nThe history is short, about three years, so this is not proof that accounts never help. It tested the yearly figures, not the wording of the reports.\n\n"
+            "The annual reports on NSE's own investor relations page are about NSE, the company that runs the exchange. They are not the reports of the companies listed on it. You can add a listed company's annual report as a PDF on the **Company files** page, and the assistant will search it.")
 
 
 # (title, answer, words and phrasings that point to it)
 TOPICS = [
     ("The supplied files", supplied_files, "which files does the app use; which files were used; which documents does the app use; what files do you have; what files were added supplied uploaded; how do the files reports pdfs change affect the forecast prediction model; rag retrieval search documents; do analyst broker targets change the forecast model"),
     ("Company accounts and reports", company_accounts, "which company accounts does the app have; where do the revenue profit debt figures come from; how do i add upload a pdf report for another company; do the accounts fundamentals change affect the forecast prediction"),
+    ("Annual reports and forecasts", annual_reports, "are annual reports used in the forecast prediction; do annual reports yearly results improve forecasts; nse annual report investor relations; why are annual reports not used"),
     ("How the models work", overview, "how does the model work; how do the models work; what is this model; explain the model; what method algorithm technique approach is used; how is the price predicted calculated computed; which models are used; how do you predict forecast prices; logic behind the prediction; math maths mathematics behind this"),
     ("GBM", gbm, "gbm geometric brownian motion; formula equation gbm"),
     ("ABM", abm, "abm arithmetic brownian motion; formula equation abm"),

@@ -99,7 +99,7 @@ def read_pdf(raw: bytes) -> list[dict]:
         f = os.path.join(d, "in.pdf"); open(f, "wb").write(raw)
         def run(*a):
             try:
-                r = subprocess.run([_reader(), *a, "-enc", "UTF-8", f, "-"], capture_output=True, timeout=90)
+                r = subprocess.run([_reader(), *a, "-enc", "UTF-8", f, "-"], capture_output=True, timeout=180)
             except subprocess.TimeoutExpired:
                 raise ValueError("Reading that PDF took too long.") from None
             if r.returncode: raise ValueError("That PDF could not be read. It may be damaged or protected by a password.")
@@ -127,12 +127,12 @@ def add(ticker: str, raw: bytes, title: str, date) -> dict:
     date = pd.Timestamp(date)
     if date > data.CUTOFF: raise ValueError("Only reports dated up to 30 October 2026 can be added, so that nothing later reaches the assistant.")
     title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; P = read_pdf(raw)
-    if len(P) > 1500: raise ValueError("That PDF is too long. Add only the part you need.")
+    if len(P) > 6000: raise ValueError("That PDF is too long. Add only the part you need.")      # a 500-page annual report has about 3,000
     d = _added(ticker); i = uuid.uuid4().hex[:8]
     if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
     name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
     info = {"id": i, "title": title, "date": str(date.date()), "pages": max(p["page"] for p in P), "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
-    d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d)
+    d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d); _index(ticker)      # built now, so that the first question need not wait
     return info
 
 
