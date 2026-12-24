@@ -234,6 +234,8 @@ def parts(q: str) -> list[str]:
 def lookup(t: str, question: str, k: int = 4, comparing: bool = False) -> dict:
     """What the assistant's tool returns: the parts of the accounts the question is about, and passages from any reports the user added."""
     t = t if t.endswith(".NS") else t + ".NS"
+    if r := files.direct(question, t):
+        return r | {"passages": files.shown(r["passages"])}
     if t == files.TICKER and files.has(t):
         return files.lookup(question) | ({"consolidated_yearly_results_for_comparing_with_other_companies": yearly(t, 3), "their_source": SOURCE} if comparing and has(t) else {})
     p = files.search(question, k, t); name = data.companies().Name[t]

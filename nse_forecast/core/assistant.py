@@ -351,7 +351,7 @@ def _wrap():
 
     @beta_tool(name="company_files")
     def t15(question: str, symbol: str) -> str:
-        """A company's business facts to 30 October 2026: quarterly and yearly revenue, profit and margins, debt, cash flow, valuation, dividends paid, what it does, employees, senior people and owners, plus passages from any reports the user added about it. For HDFC Bank it searches the six supplied documents, which also cover bad loans, deposits, risks and analysts' targets.
+        """A company's business facts to 30 October 2026: quarterly and yearly revenue, profit and margins, debt, cash flow, valuation, dividends paid, what it does, employees, senior people and owners, plus passages from any reports the user added about it, which can be up to 2,000 pages long. To read a report's own page, ask for "page 812"; for a summary, ask to "summarise the report". For HDFC Bank it searches the six supplied documents, which also cover bad loans, deposits, risks and analysts' targets.
 
         Args:
             question: What to look up, in plain words, with the quarter or year if it matters.
@@ -543,6 +543,7 @@ def _spelled(q: str) -> list[str]:
 def _named(q: str, everyone: bool = False) -> list[str]:
     """Companies named in the question, ignoring ordinary words that also start company names."""
     q = re.sub(r"\bsbi (card|life)s?\b", lambda m: "SBI" + m[1].upper(), q, flags=re.I)
+    q = files.PAGE.sub(" ", q)      # "page 12" is not the company Page Industries
     q = re.sub(r"\b(crude|brent) oil\b|\boil (price|cost)s?\b|\b(price|cost) of oil\b", " ", q, flags=re.I)      # not the company Oil India
     keep = [w for w in re.findall(r"[A-Za-z0-9&\-]+", q) if (w.upper() + ".NS" in data.companies().index and w.isupper() and w not in ("GBM", "ABM", "ARIMA", "GARCH", "HMM", "ML", "AI")) or w.lower() not in K.vocabulary() and (w.lower() not in EVERYDAY or (w[0].isupper() and not q.lstrip().startswith(w)))]
     hits = S.find(" ".join(keep), everyone=everyone); full = [t for t in _spelled(q) if everyone or t in S.modelled().index]
@@ -554,6 +555,9 @@ def _about(q: str, last: str | None) -> list[str]:
     n = _named(q, everyone=True)
     if n and files.has(last) and n[0] not in (files.TICKER, *files.GROUP) and n[0][:-3] not in q and files.asks(q) and not files.APP.search(q):
         n = _named(files.FUND.sub(" ", q), everyone=True)
+    if n and last and last not in n and files.documents(last):      # a report's own words, such as "centre", also occur in company names
+        said = lambda t: t[:-3].lower() in q.lower() or data.companies().Name[t].split()[0].lower() in q.lower()
+        if not any(map(said, n)) and (files.direct(q, last) or files.covers(q, last)): return []
     return n
 
 
@@ -590,7 +594,9 @@ def _from_files(q: str, ql: str, named: bool) -> str | None:
 
 def offline(q: str, today: pd.Timestamp, last_ticker: str | None = None) -> tuple[str, str | None]:
     """Keyword-based answers from the same data. Returns (answer, ticker used)."""
-    ql = q.lower()
+    ql = q.lower(); about = (_about(q, last_ticker) or [last_ticker])[0]
+    if r := files.direct(q, about):
+        return files.direct_text(r), about
     if r := company.rank_question(q):
         return company.rank_text(r), last_ticker
     if re.search(r"\b(which|what|top|best|list|show)\b.*\b(stocks?|shares?|compan(y|ies))\b.*\b(volatile|risk\w*|calm\w*|stable|safe\w*|rise|up|down|fall|gain\w*|grow\w*|profit\w*|return\w*|buy)\b|\b(best|top|safest|riskiest)\b.*\b(stocks|shares)\b", ql):
@@ -614,7 +620,7 @@ def offline(q: str, today: pd.Timestamp, last_ticker: str | None = None) -> tupl
         return a, t
     if len(more := _several(q, last_ticker) if every else []) > 1 and company.asks(q) and re.search(r"compar|\bvs\b|versus|\bor\b|than|better|which|\band\b", ql) and not K.MODEL_WORDS.search(q) and (x := company.side_by_side(more)):
         return "**Side by side**, latest year\n\n" + "\n".join(f"- {i[:1].upper() + i[1:]}" for i in x) + f"\n\n*Source: {company.SOURCE}, using results announced by 30 October 2026.*", more[0]
-    if t and company.asks(q) and (every or not re.search(MODEL_ASK, ql) and not K.MODEL_WORDS.search(q)) and (a := company.answer(t, q)):
+    if t and (company.asks(q) or files.covers(q, t)) and (every or not re.search(MODEL_ASK, ql) and not K.MODEL_WORDS.search(q)) and (a := company.answer(t, q)):
         return a, t
     # records exist for every company, forecasts only for those with enough history
     if t and re.search(TODAY, ql) and not re.search(r"forecast|predict|\bwill\b|\bif\b|\bwhy\b|\bbuy|\bsell|tomorrow|model|start|\d+ *(day|week|month|year|share)", ql):

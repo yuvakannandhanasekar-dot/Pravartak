@@ -1,0 +1,91 @@
+"""Reports of up to 2,000 pages: reading, searching, single pages, summaries and the limit."""
+import json, random, time
+import pytest
+from core import assistant as A, company as C, files, qwen as Q
+from tests.test_company import NOW
+
+pytestmark = pytest.mark.skipif(not C.has("TCS.NS"), reason="company data has not been downloaded")
+FACT = "The Kochi delivery centre opened with 4,310 seats on 14 August 2026 after the board approved it."
+WORDS = "revenue growth margin client contract cloud attrition region audit committee director policy risk currency lease dividend segment demand order pipeline training safety energy supplier tax goodwill cash treasury interest".split()
+
+
+def book(pages, facts={}, blank=()):
+    """A PDF with different sentences and a table on every page."""
+    r = random.Random(1); o = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count %d/Kids[%s]>>" % (pages, b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(pages))), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    for p in range(1, pages + 1):
+        s = ["BT /F1 9 Tf 12 TL 40 800 Td"] + [f"({x}) Tj T* T*" for x in [f"Tata Consultancy Services report on page {p} of the long filing"] + ([facts[p]] if p in facts else []) + [" ".join(r.choices(WORDS, k=14)) for _ in range(3)]] + ["ET"]
+        for k, row in enumerate([("Particulars", "FY24", "FY25", "FY26"), (f"Cost line {p}", r.randint(100, 999), r.randint(100, 999), r.randint(100, 999))]): s += [f"BT /F1 9 Tf {40 + 130 * i} {300 - 14 * k} Td ({v}) Tj ET" for i, v in enumerate(row)]
+        b = b"" if p in blank else "\n".join(s).encode(); o += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents %d 0 R>>" % (len(o) + 2), b"<</Length %d>>stream\n%s\nendstream" % (len(b), b)]
+    out, at = bytearray(b"%PDF-1.4\n"), []
+    for i, x in enumerate(o, 1): at.append(len(out)); out += b"%d 0 obj%sendobj\n" % (i, x if x.endswith(b">>") else x + b"\n")
+    x = len(out); return bytes(out + b"xref\n0 %d\n0000000000 65535 f \n" % (len(o) + 1) + b"".join(b"%010d 00000 n \n" % a for a in at) + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(o) + 1, x))
+
+
+def clear(): files.passages.cache_clear(); files._index.cache_clear()
+
+
+@pytest.fixture(scope="module")
+def added(tmp_path_factory):
+    d = tmp_path_factory.mktemp("files"); m = pytest.MonkeyPatch(); m.setattr(files, "_dir", lambda t: d / t); clear()
+    yield files.add("TCS.NS", book(2000, {1873: FACT}, blank=(700,)), "Annual report", "2026-06-30"), d
+    m.undo(); clear()
+
+
+def test_all_2000_pages_are_read(added):
+    r, _ = added; assert r["pages"] == 2000 and r["blank"] == 1 and {p["page"] for p in files.passages("TCS.NS")} == set(range(1, 2001)) - {700}
+
+
+def test_a_fact_near_the_end_is_found(added):
+    top = files.search("how many seats does the Kochi delivery centre have", 4, "TCS.NS")[0]; assert top["page"] == 1873 and "4,310" in top["text"]
+    q = "how many seats does the Kochi delivery centre have"; assert files.covers(q, "TCS.NS") and "4,310" in A.offline(q, NOW, "TCS.NS")[0]
+    assert not files.covers(q, "INFY.NS") and not files.covers("what will the price be in 3 months", "TCS.NS")
+
+
+@pytest.mark.parametrize("q", ["what does page 1873 say", "read page 1,873 of the annual report", "TCS annual report page no. 1873"])
+def test_one_page(added, q):
+    r = C.lookup("TCS.NS", q); assert {p["source"].split("page ")[-1] for p in r["passages"]} == {"1873"} and "4,310" in json.dumps(r) and "FY26" in json.dumps(r) and "accounts" not in r
+    assert "4,310" in A.offline(q, NOW, "TCS.NS")[0]
+
+
+def test_page_industries_is_still_a_company(added):
+    assert A._about("what is the revenue of Page Industries", "TCS.NS")[0] == "PAGEIND.NS" and A._about("what does page 12 say", "TCS.NS") == []
+
+
+def test_page_ranges_and_missing_pages(added):
+    r = files.direct("pages 1872 to 1874", "TCS.NS"); assert {p["page"] for p in r["passages"]} == {1872, 1873, 1874}
+    r = files.direct("read pages 1 to 900", "TCS.NS"); assert sum(len(p["text"]) for p in r["passages"]) <= 12000 and r["note"].startswith("Only")
+    assert "2,000 pages" in A.offline("what is on page 2400", NOW, "TCS.NS")[0] and "blank" in A.offline("what is on page 700", NOW, "TCS.NS")[0]
+
+
+def test_a_summary_covers_the_whole_length(added):
+    r = files.direct("summarise the annual report", "TCS.NS"); p = [x["page"] for x in r["passages"]]; assert len(p) == 10 and p == sorted(p) and p[0] <= 200 and p[-1] > 1800 and "selected" in r["note"]
+
+
+def test_the_word_index_is_kept(added):
+    r, d = added; f = d / "TCS.NS" / f"{r['id']}.words.json"; assert f.exists(); full = files._index("TCS.NS"); clear(); t = time.time(); again = files._index("TCS.NS"); assert again[0] == full[0] and time.time() - t < 5
+    f.write_text("broken"); clear(); assert files._index("TCS.NS")[0] == full[0]
+
+
+def test_qwen_gets_the_page(added, monkeypatch):
+    got = []; monkeypatch.setattr(Q, "_chat", lambda model, msgs, *a: got.append(msgs[-1]["content"]) or {"calls": [], "text": "It has 4,310 seats.", "done": "stop", "thought": ""})
+    assert "4,310" in Q.ask("m", [{"role": "user", "content": "what does page 1873 say\n(Stock selected in the app: Tata Consultancy Services Limited, TCS.NS)"}], "24 December 2026") and "Kochi" in got[0]
+
+
+def test_the_limit_is_explained(added):
+    for q in ("how many pages can a pdf have", "how large a file can it read"): assert "2,000 pages" in A.offline(q, NOW, "TCS.NS")[0]
+    assert A._about("what is the revenue of Infosys", "TCS.NS")[0] == "INFY.NS"
+
+
+def test_longer_than_the_limit(added):
+    with pytest.raises(ValueError, match="2,001 pages"): files.add("TCS.NS", book(2001), "Too long", "2026-06-30")
+
+
+def test_removing_clears_the_index(added):
+    d = added[1]; r = files.add("INFY.NS", book(3), "Short", "2026-06-30"); f = d / "INFY.NS" / f"{r['id']}.words.json"; assert f.exists(); files.remove("INFY.NS", r["id"]); assert not f.exists()
+    assert files.direct("what does page 2 say", "INFY.NS") is None
+
+
+def test_the_server_accepts_files_as_large_as_the_page_says():
+    import tomllib
+    from pathlib import Path
+    c = tomllib.loads((Path(files.__file__).parents[1] / ".streamlit" / "config.toml").read_text(encoding="utf-8")); assert c["server"]["maxUploadSize"] == files.MAX_MB

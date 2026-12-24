@@ -2,14 +2,17 @@
 
 Reports can be added for any company. HDFC Bank's six came first and were checked by hand. Nothing dated after 30 October 2026 is kept, and for that company the app uses nothing later than that day."""
 from __future__ import annotations
-import json, math, os, re, shutil, subprocess, tempfile, uuid
+import hashlib, json, math, os, re, shutil, subprocess, tempfile, uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import numpy as np
 import pandas as pd
 from core import data
 
 TICKER = "HDFCBANK.NS"
+MAX_PAGES = 2000      # in one report
+MAX_MB = 400
 GROUP = ("HDFCLIFE.NS", "HDBFS.NS", "HDFCAMC.NS")      # its listed subsidiaries, whose results the bank's filing also gives
 DIR = data.DATA / "files" / "HDFCBANK"
 STOP = "HDFC Bank's data in this app stops at 30 October 2026, so there is no later price, news or result for it."
@@ -46,7 +49,7 @@ def _dir(ticker: str):
 @lru_cache(64)
 def passages(ticker: str = TICKER) -> list[dict]:
     own = json.loads((DIR / "passages.json").read_text(encoding="utf-8")) if has(ticker) else []
-    return own + _added(ticker)["passages"]
+    return own + _held(ticker)["passages"]
 
 
 def _added(ticker: str) -> dict:
@@ -54,9 +57,20 @@ def _added(ticker: str) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"documents": [], "passages": []}
 
 
+@lru_cache(8)
+def _parsed(path: str, changed: int) -> dict:
+    return json.loads(open(path, encoding="utf-8").read())
+
+
+def _held(ticker: str) -> dict:
+    """The same as _added, but kept in memory, because a long report takes a moment to load. For reading only."""
+    p = _dir(ticker) / "added.json"
+    return _parsed(str(p), p.stat().st_mtime_ns) if p.exists() else {"documents": [], "passages": []}
+
+
 def documents(ticker: str) -> list[dict]:
     """Reports the user added for a company through the app."""
-    return _added(ticker)["documents"]
+    return _held(ticker)["documents"]
 
 
 def _save(ticker: str, d: dict) -> None:
@@ -92,19 +106,22 @@ def _tables(page: str) -> list[str]:
     return out
 
 
-def read_pdf(raw: bytes) -> list[dict]:
-    """A PDF's text as passages: paragraphs in reading order, and rows of figures."""
+def read_pdf(raw: bytes) -> tuple[list[dict], int, int]:
+    """A PDF's text as passages (paragraphs in reading order, and rows of figures), its number of pages, and how many of those have no text."""
     if not raw.startswith(b"%PDF"): raise ValueError("That file is not a PDF.")
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "in.pdf"); open(f, "wb").write(raw)
         def run(*a):
             try:
-                r = subprocess.run([_reader(), *a, "-enc", "UTF-8", f, "-"], capture_output=True, timeout=180)
+                r = subprocess.run([_reader(), *a, "-enc", "UTF-8", f, "-"], capture_output=True, timeout=600)
             except subprocess.TimeoutExpired:
                 raise ValueError("Reading that PDF took too long.") from None
             if r.returncode: raise ValueError("That PDF could not be read. It may be damaged or protected by a password.")
             return r.stdout.decode("utf-8", "replace").split("\f")
-        prose, rows = run(), run("-table")
+        with ThreadPoolExecutor(2) as two:
+            a, b = two.submit(run), two.submit(run, "-table"); prose, rows = a.result(), b.result()
+    if prose and not prose[-1].strip(): prose = prose[:-1]      # the text ends with a page break
+    if len(prose) > MAX_PAGES: raise ValueError(f"That PDF has {len(prose):,} pages. The limit is {MAX_PAGES:,}, so split it and add the parts one by one.")
     if sum(len(re.findall(r"[A-Za-z]{3,}", p)) for p in prose) < 40:
         raise ValueError("No readable text was found. The PDF is probably a scan made of pictures.")
     out = []
@@ -119,25 +136,26 @@ def read_pdf(raw: bytes) -> list[dict]:
         if block.strip(): out.append({"page": n, "title": "", "text": block.strip(), "kind": "text"})
         r = _tables(rows[n - 1]) if n <= len(rows) else []
         out += [{"page": n, "title": "", "text": "\n".join(r[i:i + 25]), "kind": "table"} for i in range(0, len(r), 25)]
-    return out
+    return out, len(prose), sum(not re.search(r"\w{3}", p) for p in prose)
 
 
 def add(ticker: str, raw: bytes, title: str, date) -> dict:
     """Adds one report to a company. Returns how much was read, and whether the company is named in it."""
     date = pd.Timestamp(date)
     if date > data.CUTOFF: raise ValueError("Only reports dated up to 30 October 2026 can be added, so that nothing later reaches the assistant.")
-    title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; P = read_pdf(raw)
-    if len(P) > 6000: raise ValueError("That PDF is too long. Add only the part you need.")      # a 500-page annual report has about 3,000
+    title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; P, pages, blank = read_pdf(raw)
+    if not P: raise ValueError("No sentences or tables were found in that PDF.")
     d = _added(ticker); i = uuid.uuid4().hex[:8]
     if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
     name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
-    info = {"id": i, "title": title, "date": str(date.date()), "pages": max(p["page"] for p in P), "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
+    info = {"id": i, "title": title, "date": str(date.date()), "pages": pages, "blank": blank, "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
     d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d); _index(ticker)      # built now, so that the first question need not wait
     return info
 
 
 def remove(ticker: str, doc: str) -> None:
     d = _added(ticker); _save(ticker, {"documents": [x for x in d["documents"] if x["id"] != doc], "passages": [p for p in d["passages"] if p["file"] != doc]})
+    if re.fullmatch(r"[0-9a-f]{8}", doc): (_dir(ticker) / f"{doc}.words.json").unlink(missing_ok=True)
 
 
 @lru_cache(4)
@@ -175,9 +193,30 @@ def words(s: str) -> list[str]:
     return out
 
 
-@lru_cache(64)
+RULES = hashlib.md5(repr(([(r.pattern, b) for r, b in SAME], sorted(COMMON))).encode()).hexdigest()      # a saved word count is only good for the rules it was made with
+
+
+def _counts(ticker: str) -> list[Counter]:
+    """Word counts for every passage. Those of added reports are saved beside them, because counting 2,000 pages takes several seconds."""
+    P = passages(ticker); count = lambda L: [Counter(words(p["title"] + " ") * 2 + words(p["text"])) for p in L]; added = {d["id"] for d in documents(ticker)}
+    out = count([p for p in P if p["file"] not in added])      # passages() lists these first
+    for d in documents(ticker):
+        L = [p for p in P if p["file"] == d["id"]]; f = _dir(ticker) / f"{d['id']}.words.json"
+        try:
+            s = json.loads(f.read_text(encoding="utf-8")); s = s["counts"] if s["rules"] == RULES and len(s["counts"]) == len(L) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            s = None
+        if s is None:
+            s = count(L); new = f.with_suffix(".tmp")
+            try: new.write_text(json.dumps({"rules": RULES, "counts": s}, ensure_ascii=False), encoding="utf-8"); os.replace(new, f)
+            except OSError: pass      # it is counted again next time
+        out += [Counter(c) for c in s]
+    return out
+
+
+@lru_cache(16)
 def _index(ticker: str = TICKER):
-    D = [Counter(words(p["title"] + " ") * 2 + words(p["text"])) for p in passages(ticker)]
+    D = _counts(ticker)
     df = Counter(w for d in D for w in d); n = len(D); size = np.array([sum(d.values()) for d in D], float)
     return D, {w: math.log(1 + (n - c + .5) / (c + .5)) for w, c in df.items()}, size / size.mean()
 
@@ -190,6 +229,7 @@ def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
     if not q:
         return []
     who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
+    if k >= 4 and len(P) > 1500: k += 2      # a long report has more places to look
     old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
     for i, p in enumerate(P):
         s = sum(idf[w] * (.4 if DATE.fullmatch(w) else 1) * D[i][w] * 2.2 / (D[i][w] + 1.2 * (.4 + .6 * size[i])) for w in q if w in D[i])
@@ -209,8 +249,61 @@ def _rows(p: dict, q: list[str], idf: dict, most: int = 7) -> str:
     return "\n".join(L[i] for i in keep if not max(s) or s[i] > 0)
 
 
-APP = re.compile(r"\b(?:your|this|the|which|what) (?:ai |forecast |prediction )?models?\b|\bapp\b|\bgbm\b|\babm\b|heston|merton|arima|garch|regime|hybrid|backtest|simulat", re.I)
+APP = re.compile(r"\bhow (?:many pages|large|big|long)\b.*\bcan\b|\b(?:page|size) limit\b|\b(?:your|this|the|which|what) (?:ai |forecast |prediction )?models?\b|\bapp\b|\bgbm\b|\babm\b|heston|merton|arima|garch|regime|hybrid|backtest|simulat", re.I)
 PRICE = re.compile(r"forecast|predict|\bprice (?:on|in|by|today|tomorrow|now)|today'?s? price|latest price|current price|\b(?:open|close|closed|closing|high|low|volume)\b|full history|score ?-?(?:sheet|card)|next (?:week|month|year)|\d+ *(?:shares|days?|weeks?|months?)\b|\bbuy\b|\bsell\b|volatil", re.I)
+
+
+# ---------- a given page, or a summary, of a report the user added ----------
+
+PAGE = re.compile(r"\b(?:pages?|pg\.?)\s*(?:no\.?|number)?\s*(\d{1,3}(?:,\d{3})|\d{1,4})(?:\s*(?:-|–|to|and|through|till)\s*(?:page\s*)?(\d{1,3}(?:,\d{3})|\d{1,4}))?\b", re.I)
+REPORT = r"\b(?:reports?|files?|documents?|pdfs?|filings?)\b"
+SUMMARY = re.compile(rf"\b(?:summar\w+|overview|gist|key points|main points|highlights|takeaways)\b.*{REPORT}|{REPORT}.*\b(?:summar\w+|overview|gist|key points|main points|highlights|takeaways)\b|what (?:does|do|is in) .*{REPORT}(?: say| contain| cover)?\s*\??$", re.I)
+KEY = "revenue profit growth margin outlook strategy risk demand order dividend debt cash capacity expansion guidance"
+
+
+def _which(question: str, ticker: str) -> dict | None:
+    """The added report a question means: the one whose name it uses, or else the newest."""
+    d = documents(ticker); own = set(words(data.companies().Name[ticker])); q = set(words(question)) - own; hit = [len(q & (set(words(x["title"])) - own - {"report"})) for x in d]
+    if not d or (has(ticker) and not max(hit)): return None      # HDFC Bank also has its supplied files, so the report must be named
+    return max(zip(hit, d, range(len(d))), key=lambda x: (x[0], x[1]["date"], x[2]))[1]
+
+
+def direct(question: str, ticker: str | None) -> dict | None:
+    """The text of the pages asked for, or passages from the whole length of a report for a summary. None if the question asks for neither."""
+    if not ticker or APP.search(question) or re.search(r"trend report", question, re.I): return None
+    m = PAGE.search(question); s = not m and SUMMARY.search(question)
+    if not (m or s) or not (d := _which(question, ticker)): return None
+    P = [p for p in passages(ticker) if p["file"] == d["id"]]; base = {"company": data.companies().Name[ticker], "report": f"{d['title']}, {pd.Timestamp(d['date']):%d %B %Y}, {d['pages']:,} pages"}
+    if m:
+        a = int(m[1].replace(",", "")); b = max(a, int((m[2] or m[1]).replace(",", "")))
+        if not 1 <= a <= d["pages"]: return base | {"passages": [], "note": f"This report has {d['pages']:,} pages, so there is no page {a:,}. Say so."}
+        got, room = [], 12000      # what a local model can take in at once
+        for p in (p for p in P if a <= p["page"] <= b):
+            if len(p["text"]) > room: break
+            got.append(p); room -= len(p["text"])
+        else: p = None
+        note = "This is the text of the page asked for." if b == a else f"This is the text of pages {a:,} to {min(b, d['pages']):,}."
+        if p: note = f"Only the text up to page {p['page']:,} fits in one answer, and that page may be cut short. Say so, and suggest asking for fewer pages at a time."
+        if not got: note = "No sentences or tables could be read there. It may be blank or a picture. Say so."
+        return base | {"passages": got, "note": note}
+    D = _index(ticker)[0]; idf = _index(ticker)[1]; at = {id(p): i for i, p in enumerate(passages(ticker))}; T = [p for p in P if p["kind"] == "text"] or P; key = words(KEY); n = min(10, len(T)); got = []
+    for part in np.array_split(np.arange(len(T)), n):      # the best passage of each tenth, so that the end of a long report counts as much as its start
+        got.append(max((T[i] for i in part), key=lambda p: sum(idf.get(w, 0) for w in key if w in D[at[id(p)]])))
+    return base | {"passages": got, "note": f"These are {len(got)} passages picked from across the report's {d['pages']:,} pages, not all of it. Summarise only these, give page numbers, and say it is based on selected passages."}
+
+
+def covers(question: str, ticker: str | None) -> bool:
+    """Do the reports added for a company plainly deal with this question? Then they are searched even if it names no financial topic."""
+    if not ticker or not documents(ticker) or APP.search(question) or PRICE.search(question): return False
+    q = set(words(question)) - set(words(data.companies().Name[ticker])) - {ticker.removesuffix(".NS").lower()}
+    return len(q) > 1 and any(len(q & set(words(p["text"]))) >= max(2, .6 * len(q)) for p in search(question, 3, ticker))
+
+
+def direct_text(r: dict) -> str:
+    """Basic mode: the pages or passages themselves."""
+    if not r["passages"]: return f"**{r['report']}**\n\n" + r["note"].replace(" Say so.", "")
+    out = "\n\n".join(f"**Page {p['page']:,}**\n\n" + ("\n".join(f"- {x}" for x in p["text"].splitlines()) if p["kind"] == "table" else p["text"]) for p in r["passages"])
+    return f"**{r['report']}**\n\n{out}" + ("\n\n*These passages were picked from across the report. They are not all of it.*" if "picked" in r["note"] else "\n\n*Not everything you asked for fits in one answer. Ask for fewer pages at a time.*" if r["note"].startswith("Only") else "")
 
 
 def relevant(question: str) -> bool:

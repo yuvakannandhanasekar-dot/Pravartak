@@ -369,7 +369,7 @@ def company_accounts(t):
     if not len(f): return "Company accounts have not been downloaded to this copy of the app."
     return (f"The app holds accounts for **{f.profit.notna().sum():,} companies** from Yahoo Finance: about five quarters and four years of sales, profit, debt and cash flow, plus valuation, senior people, owners and what each company does. Only results announced by 30 October 2026 are used. When no announcement date is known, the app assumes the legal deadline for publishing.\n\n"
             "Ask about any company, or compare them, for example *which IT company earns the most*. Yahoo has gaps and occasional mistakes, and it does not explain results.\n\n"
-            "You can add your own PDF reports for any company on the **Company files** page, and the assistant will search them. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because yearly accounts did not make past forecasts more accurate.")
+            "You can add your own PDF reports for any company on the **Company files** page, each up to **2,000 pages**, and the assistant will search them. You can also ask it for a given page, such as *what does page 812 say*, or for a summary of a report. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because yearly accounts did not make past forecasts more accurate.")
 
 
 def diary_answer(t):
@@ -403,7 +403,7 @@ def annual_reports(t):
 # (title, answer, words and phrasings that point to it)
 TOPICS = [
     ("The supplied files", supplied_files, "which files does the app use; which files were used; which documents does the app use; what files do you have; what files were added supplied uploaded; how do the files reports pdfs change affect the forecast prediction model; rag retrieval search documents; do analyst broker targets change the forecast model"),
-    ("Company accounts and reports", company_accounts, "which company accounts does the app have; where do the revenue profit debt figures come from; how do i add upload a pdf report for another company; do the accounts fundamentals change affect the forecast prediction"),
+    ("Company accounts and reports", company_accounts, "which company accounts does the app have; where do the revenue profit debt figures come from; how do i add upload a pdf report for another company; do the accounts fundamentals change affect the forecast prediction; how many pages can a pdf have; how large a file can it read"),
     ("The forecast diary", diary_answer, "what is the forecast diary; how does the diary work; diary results score scored so far; are my forecasts saved recorded; when are saved forecasts scored; track record of saved forecasts"),
     ("Cautious prices and resized ranges", cautious, "was a more cautious middle price tested; were resized ranges tested; do resized ranges help; does resizing the range help; calibration test; shrink middle price towards today"),
     ("Annual reports and forecasts", annual_reports, "are annual reports used in the forecast prediction; do annual reports yearly results improve forecasts; nse annual report investor relations; why are annual reports not used"),

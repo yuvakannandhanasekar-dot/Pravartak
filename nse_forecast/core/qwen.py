@@ -161,11 +161,15 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
     q = history[-1]["content"].split("\n(Stock selected")[0]; sel = re.search(r"\(Stock selected in the app: .*, (\S+\.NS)\)", history[-1]["content"])
     if sel and A._about(q, sel[1]) and sel[1] not in A._several(q, sel[1]):      # the question names its own company, so the one selected in the app only misleads
         msgs[-1]["content"] = msgs[-1]["content"].split("\n(Stock selected in the app")[0]
-    if k := known(q, pd.Timestamp(today), sel[1] if sel else None):
-        on_step(k[0], k[1]); msgs[-1]["content"] += "\n\nRecorded facts, already looked up. Answer from these:\n" + json.dumps(k[2], ensure_ascii=False)
     named = A._about(q, sel[1] if sel else None) or next((h for m in reversed(old) if m["role"] == "user" and (h := A._named(m["content"].split("\n(Stock selected")[0], everyone=True))), None) or ([sel[1]] if sel else [])
+    part = files.direct(q, named[0] if named else None)
+    if k := None if part else known(q, pd.Timestamp(today), sel[1] if sel else None):
+        on_step(k[0], k[1]); msgs[-1]["content"] += "\n\nRecorded facts, already looked up. Answer from these:\n" + json.dumps(k[2], ensure_ascii=False)
     r = company.rank_question(q); own = bool(re.search(r"\bdiary\b", q, re.I)) and not r; doc = not own and not r and files.has(named[0] if named else None) and not files.APP.search(q)
-    if own:      # the diary is easily confused with the older backtests
+    if part:
+        on_step("company_files", {"symbol": named[0]}); looked_up = True
+        msgs[-1]["content"] += "\n\nText from a report the user added, already looked up. Answer from this only, name the report and page, and copy figures exactly, without adding ₹ or any unit the text does not give:\n" + json.dumps(company.lookup(named[0], q), ensure_ascii=False)
+    elif own:      # the diary is easily confused with the older backtests
         on_step("model_facts", {}); looked_up = True
         msgs[-1]["content"] += "\n\nThe forecast diary, already looked up. Answer from this only. Past backtests and November 2026 scores are not diary results, so leave them out:\n" + K.diary_answer(None)
     elif doc:
@@ -189,7 +193,7 @@ def ask(model: str, history: list[dict], today: str, on_step=lambda name, args: 
     elif named and named[0] in files.GROUP and files.has(files.TICKER) and not files.APP.search(q) and re.search(r"profit|income|revenue|result|doing|perform|stake|premium|\baum\b|quarter|business", q, re.I):
         on_step("company_files", {}); msgs[-1]["content"] += "\n\nPassages from HDFC Bank's files about this company, a subsidiary that is also listed on the NSE, so say nothing about it being unlisted. Answer from these, and look up prices only if asked. Name the source and date, and copy figures exactly:\n" + json.dumps(files.lookup(q), ensure_ascii=False); looked_up = True
         if company.asks(q): msgs[-1]["content"] += "\n\nThe company's own accounts:\n" + json.dumps(company.lookup(named[0], q), ensure_ascii=False)
-    elif named and company.asks(q):
+    elif named and (company.asks(q) or files.covers(q, named[0])):
         looked_up = True; some = A._several(q, sel[1] if sel else None) or named[:1]
         for t in some:
             on_step("company_files", {"symbol": t}); msgs[-1]["content"] += f"\n\nFacts about {A.data.companies().Name[t]} ({t}){_also(q, t)}:\n" + json.dumps(company.lookup(t, q, 4 if len(some) == 1 else 2, len(some) > 1), ensure_ascii=False)

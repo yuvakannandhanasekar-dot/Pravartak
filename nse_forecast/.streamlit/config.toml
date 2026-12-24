@@ -1,3 +1,7 @@
+# Room for long reports. Keep it the same as MAX_MB in core/files.py. A change needs a restart.
+[server]
+maxUploadSize = 400
+
 # Peacock teal and marigold. Rises are green and falls are red, so neither brand colour carries that meaning.
 [theme]
 font = "'Figtree':https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"

@@ -40,13 +40,13 @@ if files.has(t):
     st.markdown("\n".join(f"- {s}, {pd.Timestamp(d):%d %b %Y}" for s, d in sorted(seen, key=lambda v: v[1], reverse=True)))
 for d in files.documents(t):
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.markdown(f"**{d['title']}**, {pd.Timestamp(d['date']):%d %b %Y}: {d['pages']} pages, {d['passages']} passages")
+        st.markdown(f"**{d['title']}**, {pd.Timestamp(d['date']):%d %b %Y}: {d['pages']:,} pages, {d['passages']:,} passages")
         if st.button("Remove", key=f"rm_{d['id']}", icon=":material/delete:", type="tertiary"):
             files.remove(t, d["id"]); st.rerun()
 if msg := st.session_state.pop("c_msg", None):
     (st.success if msg[0] else st.warning)(msg[1])
 with st.form("c_add", clear_on_submit=True):
-    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=80, help="For example a results filing, annual report or broker report. It stays on this computer.")
+    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=files.MAX_MB, help=f"For example a results filing, annual report or broker report, up to {files.MAX_PAGES:,} pages. It stays on this computer.")
     a, b = st.columns(2)
     title = a.text_input("Name", placeholder="For example: Q2 FY27 results filing", max_chars=80)
     when = b.date_input("Date of the report", None, min_value="2000-01-01", max_value=data.CUTOFF.date(), format="DD/MM/YYYY", help="Up to 30 October 2026, so that nothing later reaches the assistant.")
@@ -55,10 +55,10 @@ with st.form("c_add", clear_on_submit=True):
             st.error("Choose a PDF and enter its date.")
         else:
             try:
-                with st.spinner("Reading the PDF"):
+                with st.spinner("Reading the PDF. A very long one can take a minute or two."):
                     r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when)
-                st.session_state.c_msg = (True, f"Added {r['title']}: {r['passages']} passages. You can now ask the assistant about it.") if r["names_company"] else (False, f"Added {r['title']}, but {co.Name} is not named in it. Remove it if it belongs to another company.")
+                st.session_state.c_msg = (True, f"Added {r['title']}: {r['pages']:,} pages." + (f" {r['blank']:,} of them have no readable text, so the assistant cannot see those. They may be pictures." if r["blank"] > .05 * r["pages"] else "") + " You can now ask the assistant about it.") if r["names_company"] else (False, f"Added {r['title']}, but {co.Name} is not named in it. Remove it if it belongs to another company.")
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
-st.caption("The assistant searches these reports. They do not change the price forecast.")
+st.caption("Ask the assistant about a report's contents, a page (\"what does page 812 say\") or a summary. Reports do not change the price forecast.")
