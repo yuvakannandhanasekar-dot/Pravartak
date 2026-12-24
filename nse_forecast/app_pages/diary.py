@@ -4,7 +4,6 @@ import ui
 from core import data, diary
 
 t = st.session_state.stock
-st.write("Forecasts are written down here before their date arrives, then scored once against the real price. A saved forecast is never changed.")
 if m := st.session_state.pop("d_msg", None):
     (st.success if m[0] else st.warning)(m[1])
 d = diary.entries(); due = diary.due(d); wait = d[(d.status == "waiting") & ~d.index.isin(due.index)]; nxt = wait.target.min() if len(wait) else None

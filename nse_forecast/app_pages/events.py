@@ -6,8 +6,6 @@ from core import data, events as E, files
 
 t = st.session_state.stock
 co = data.companies().loc[t]
-st.markdown(f"**{co.Name}**" + (f", {co.Industry}" if co.Industry else ""))
-
 st.subheader("What the economy is doing now")
 with st.skeleton(height=230):
     fm = ui.factors()
@@ -76,6 +74,8 @@ for c, d in E.scenarios():
     i = E.expected_impact(t, c, d)
     rows.append({"Event": E.label(c, d), "1 day": i["d1"], "5 days": i["d5"], "21 days": i["d21"], "Own cases": i["own_events"], "Past cases": i["past_cases"], "Compared with": i["compared_with"]})
 R = pd.DataFrame(rows).sort_values("5 days")
+st.caption("The chart shows the five-day move. The table adds one day and 21 days.")
+ui.bars(R[::-1], "Event", ["5 days"], "%+.1f%%", "Average five-day move after each kind of event, worst at the bottom", 60 + 27 * len(R), flat=True)
 pc = st.column_config.NumberColumn(format="%+.1f%%")
 st.dataframe(R, hide_index=True, height="content", alt="Average move after each kind of event", column_config={"1 day": pc, "5 days": pc, "21 days": pc})
 st.caption("Average move beyond the stock's normal drift. The stock's own cases are blended with its industry's. Add any of these to a forecast or plan on the other pages.")

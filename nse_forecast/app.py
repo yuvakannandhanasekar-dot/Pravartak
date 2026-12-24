@@ -1,7 +1,10 @@
+from pathlib import Path
 import streamlit as st
-import ui
+import look, ui
 
-st.set_page_config(layout="wide")
+A = Path(__file__).parent / "assets"
+st.set_page_config(layout="wide", page_icon=str(A / "mark.svg"))
+st.logo(str(A / "logo.svg"), icon_image=str(A / "mark.svg"), size="large")
 P = lambda f, t, i, h: st.Page(f"app_pages/{f}.py", title=t, icon=f":material/{i}:", help=h)
 page = st.navigation([
     P("forecast", "Forecast", "show_chart", "Predicted closing price of one stock on any future date, from eight models."),
@@ -14,6 +17,6 @@ page = st.navigation([
     P("assistant", "Assistant", "chat", "Ask about a stock, its forecast or its past problems."),
 ])
 ui.sidebar()
-st.title(page.title)
+look.header(page.title)
 page.run()
 st.caption("Statistical estimates for learning, not investment advice. Prices: Yahoo Finance; models learned from data up to 30 October 2026.")

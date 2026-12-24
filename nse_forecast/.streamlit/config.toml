@@ -1,33 +1,55 @@
-# Same type and spacing as SafeCross in this repository, with an indigo accent.
+# Peacock teal and marigold. Rises are green and falls are red, so neither brand colour carries that meaning.
 [theme]
-font = "'Geist':https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap"
-headingFont = "'Geist':https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap"
-baseFontSize = 14
-headingFontSizes = ["30px", "20px", "16px", "15px", "14px", "12px"]
-headingFontWeights = [700, 650, 600, 600, 500, 500]
-metricValueFontSize = "1.7rem"
-metricValueFontWeight = 650
-baseRadius = "0.6rem"
+font = "'Figtree':https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"
+headingFont = "'Schibsted Grotesk':https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700;800&display=swap"
+baseFontSize = 15
+headingFontSizes = ["34px", "24px", "20px", "17px", "15px", "13px"]
+headingFontWeights = [800, 750, 700, 600, 600, 600]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 700
+baseRadius = "0.85rem"
+buttonRadius = "full"
 linkUnderline = false
-paddingTop = "1rem"
+showSidebarBorder = false
+paddingTop = "0.75rem"
 paddingBottom = "3rem"
 
 [theme.light]
-primaryColor = "#3F4FC4"
+primaryColor = "#0B7271"
+linkColor = "#0B7271"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F5F8"
-textColor = "#16171D"
-borderColor = "#E3E5EB"
-greenColor = "#15803D"
-redColor = "#C62828"
-chartCategoricalColors = ["#3F4FC4", "#C2570C", "#0B8A7A", "#B8328F", "#8A6D00", "#5F6472"]
+secondaryBackgroundColor = "#EEF6F4"
+textColor = "#10201F"
+borderColor = "#D5E4E1"
+greenColor = "#1B7F3B"
+redColor = "#C5352B"
+dataframeHeaderBackgroundColor = "#EEF6F4"
+chartCategoricalColors = ["#0B7271", "#D97A00", "#B0386B", "#4C6FC4", "#6E8B1F", "#6B7776"]
 
 [theme.dark]
-primaryColor = "#5463DB"
-backgroundColor = "#0D0E13"
-secondaryBackgroundColor = "#181A21"
-textColor = "#ECEDF1"
-borderColor = "#292B35"
-greenColor = "#34D399"
-redColor = "#F87171"
-chartCategoricalColors = ["#8792F5", "#F28C45", "#2BB8A5", "#E070BC", "#CDA92B", "#9A9FAD"]
+primaryColor = "#1B938C"
+linkColor = "#5CCFC7"
+backgroundColor = "#0A1514"
+secondaryBackgroundColor = "#122321"
+textColor = "#EAF3F1"
+borderColor = "#22403C"
+greenColor = "#4CC38A"
+redColor = "#FF7A6B"
+dataframeHeaderBackgroundColor = "#122321"
+chartCategoricalColors = ["#4FC9C0", "#FFB02E", "#EE7DAA", "#8FAAF2", "#B5D155", "#9DB0AD"]
+
+[theme.light.sidebar]
+backgroundColor = "#083F40"
+secondaryBackgroundColor = "#0F5555"
+textColor = "#EAF6F4"
+borderColor = "#2A6E6D"
+primaryColor = "#FFC45C"
+linkColor = "#FFC45C"
+
+[theme.dark.sidebar]
+backgroundColor = "#062A2B"
+secondaryBackgroundColor = "#0D3F3F"
+textColor = "#EAF6F4"
+borderColor = "#1F5554"
+primaryColor = "#FFC45C"
+linkColor = "#FFC45C"

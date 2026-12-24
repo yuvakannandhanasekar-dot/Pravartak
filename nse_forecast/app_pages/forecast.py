@@ -11,19 +11,22 @@ t = st.session_state.stock
 price, d0, is_live = ui.start()
 name = data.companies().Name[t]
 
-mode = st.segmented_control("Choose the day by", ["Date", "Duration"], default="Date", key="f_mode", required=True)
-last = (d0 + pd.DateOffset(years=2)).date()
-first = (d0 + pd.Timedelta(days=1)).date()
-if mode == "Date":
-    end = st.date_input("Closing price on", value=min(d0.date() + dt.timedelta(days=90), last), min_value=first, max_value=last, format="DD/MM/YYYY", width=260)
-else:
-    a, b = st.columns(2, width=420)
-    n = a.number_input("Length", 1, 730, 3)
-    u = b.selectbox("Unit", ["days", "weeks", "months", "years"], index=2)
-    end = min((d0 + pd.DateOffset(**{u: int(n)})).date(), last)
-sc, k = ui.scenario_picker("f")
-view = files.view(t)
-use = st.toggle("Include the analysts' reports", value=True, key="f_files", help="Three brokers' 12-month targets from the files you supplied. They count for little, because past targets were often wrong.") if view else True
+with st.container(border=True):
+    pick, what = st.columns([2, 3], gap="large")
+with pick:
+    mode = st.segmented_control("Choose the day by", ["Date", "Duration"], default="Date", key="f_mode", required=True)
+    last = (d0 + pd.DateOffset(years=2)).date()
+    first = (d0 + pd.Timedelta(days=1)).date()
+    if mode == "Date":
+        end = st.date_input("Closing price on", value=min(d0.date() + dt.timedelta(days=90), last), min_value=first, max_value=last, format="DD/MM/YYYY", width=260)
+    else:
+        a, b = st.columns(2, width=420)
+        n = a.number_input("Length", 1, 730, 3)
+        u = b.selectbox("Unit", ["days", "weeks", "months", "years"], index=2)
+        end = min((d0 + pd.DateOffset(**{u: int(n)})).date(), last)
+    with what: sc, k = ui.scenario_picker("f")
+    view = files.view(t)
+    use = what.toggle("Include the analysts' reports", value=True, key="f_files", help="Three brokers' 12-month targets from the files you supplied. They count for little, because past targets were often wrong.") if view else True
 
 try:
     r = ui.run(t, pd.Timestamp(max(end, first)), price, d0, sc, k, use)
@@ -34,11 +37,17 @@ T = S.on_day(r, -1); A = T.iloc[-1]
 if day.date() != end:
     st.info(f"{end:%d %b %Y} is not a trading day (or is past the two-year limit). Showing {day:%a %d %b %Y}.")
 
-with st.container(horizontal=True):
-    st.metric(f"{'Latest price' if is_live else 'Close'}, {d0:%d %b %Y}", ui.rs(price, 2), border=True)
-    st.metric(f"Predicted close, {day:%d %b %Y}", ui.rs(A["Predicted close"], 2), f"{A['Change %']:+.1f}%", border=True, help="Middle of the weighted blend of all models.")
-    st.metric("Likely range (8 in 10)", f"{ui.rs(A['Low (10%)'])} to {ui.rs(A['High (90%)'])}", border=True)
-    st.metric("Chance of a higher price", f"{A['Chance of rise %']:.0f}%", border=True)
+st.subheader(f"Where {t[:-3]} could close on {day:%d %b %Y}")
+u, v = st.columns([2, 3], gap="large", vertical_alignment="center")
+with u:
+    st.metric("Likely range (8 in 10)", f"{ui.rs(A['Low (10%)'])} to {ui.rs(A['High (90%)'])}", help="Eight in ten simulated prices fall inside this range.")
+    m1, m2 = st.columns(2)
+    m1.metric("Predicted close", ui.rs(A["Predicted close"]), f"{A['Change %']:+.1f}%", help="Middle of the weighted blend of all models.")
+    m2.metric("Chance of a rise", f"{A['Chance of rise %']:.0f}%")
+with v:
+    ui.spread(r["all"][:, -1], price, A["Low (10%)"], A["Predicted close"], A["High (90%)"], f"{'Latest' if is_live else '30 Oct'} {ui.rs(price)}",
+              f"Simulated prices on {day:%d %b %Y}: eight in ten fall between {ui.rs(A['Low (10%)'])} and {ui.rs(A['High (90%)'])}, against {ui.rs(price)} now")
+    st.caption("Taller means more likely. The shaded band is the likely range.")
 
 if sc is None and day.date() > ui.today():      # what-if events are not forecasts, and a past day proves nothing
     try:
@@ -48,8 +57,9 @@ if sc is None and day.date() > ui.today():      # what-if events are not forecas
         st.caption("This forecast could not be saved in the Diary.")
 
 s = summary(r["all"])
-F = pd.DataFrame({"Date": r["dates"].astype("datetime64[ns]"), "low": s.p10, "mid": s["median"], "high": s.p90})
+F = pd.DataFrame({"Date": r["dates"].astype("datetime64[ns]"), "low": s.p10, "mid": s["median"], "high": s.p90, "q25": s.p25, "q75": s.p75})
 h = data.history(t)["Close"].loc["2026-05-01":]
+st.subheader("The path from here")
 shown = st.segmented_control("Show", ["Combined range", "Each model"], default="Combined range", key="f_view", required=True, label_visibility="collapsed")
 extra = ["Actual"]
 if shown == "Each model":

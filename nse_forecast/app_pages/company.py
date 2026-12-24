@@ -1,11 +1,10 @@
 import pandas as pd
 import streamlit as st
+import ui
 from core import company as C, data, files
 
 t = st.session_state.stock
 co = data.companies().loc[t]
-st.markdown(f"**{co.Name}**" + (f", {co.Industry}" if co.Industry else ""))
-
 if not C.has(t):
     st.info("No accounts were found for this company.")
 else:
@@ -22,12 +21,13 @@ else:
     kind = st.segmented_control("Show", ["Quarterly", "Yearly"], default="Quarterly", required=True, key="c_kind", label_visibility="collapsed")
     x = C.frame(t, kind[0])
     if kind == "Quarterly" and files.has(t):
-        q = files.quarters(t)[::-1]; n = lambda l: st.column_config.NumberColumn(l, format="%,.0f")
+        q = files.quarters(t)[::-1]; ui.bars(q[::-1].rename(columns={"nii_bn": "Net interest income", "net_profit_bn": "Net profit"}), "quarter", ["Net interest income", "Net profit"], "₹%,.0f bn", "Net interest income and net profit by quarter"); n = lambda l: st.column_config.NumberColumn(l, format="%,.0f")
         st.dataframe(q.drop(columns=["known"]), hide_index=True, alt="Quarterly results from the supplied files", column_config={"quarter": "Period", "ended": st.column_config.DateColumn("Ended", format="DD MMM YYYY"), "nii_bn": n("Net interest income"), "net_profit_bn": n("Net profit"),
             "provisions_bn": n("Provisions"), "advances_bn": n("Loans"), "deposits_bn": n("Deposits"), "gross_npa_pct": st.column_config.NumberColumn("Gross bad loans", format="%.2f%%")})
         st.caption("Amounts in ₹ billion, for the bank alone, from the files you supplied.")
     elif len(x):
-        n = lambda s: st.column_config.NumberColumn(format=s)
+        n = lambda s: st.column_config.NumberColumn(format=s); top = [c for c in ("Revenue", "Interest income", "Net profit") if c in x]
+        ui.bars(x[::-1], "Period", top, "₹%,.0f cr" if C.currency(t) == "INR" else "$%,.0f m", f"{kind} {' and '.join(top).lower()}")
         st.dataframe(x, hide_index=True, alt=f"{kind} results", column_config={c: n("%,.0f") for c in ("Revenue", "Interest income", "Net profit", "Free cash flow", "Total debt")} | {
             "Ended": st.column_config.DateColumn(format="DD MMM YYYY"), "Net margin": n("%.1f%%"), "EPS": st.column_config.NumberColumn("Earnings per share", format="%.2f")})
         st.caption(f"Amounts in {'₹ crore' if C.currency(t) == 'INR' else 'US\\$ million'}, from Yahoo Finance. Only results announced by 30 October 2026 are included." + (" **Yahoo has no newer quarters for this company.**" if kind == "Quarterly" and x.Ended.iloc[0] < pd.Timestamp("2026-06-30") else ""))

@@ -10,11 +10,12 @@ price, d0, is_live = ui.start()
 last = (d0 + pd.DateOffset(years=2)).date()
 lo = max(ui.today(), d0.date()) if is_live else d0.date()
 
-a, b, c = st.columns(3)
+box = st.container(border=True)
+a, b, c = box.columns(3)
 qty = int(a.number_input("Number of shares", 1, 10_000_000, 100, key="qty", persist_state="session"))
 buy = b.date_input("Buy on", value=lo, min_value=lo, max_value=last - dt.timedelta(days=5), format="DD/MM/YYYY")
 sell = c.date_input("Sell on", value=min(max(buy, lo) + dt.timedelta(days=180), last), min_value=buy + dt.timedelta(days=1), max_value=last, format="DD/MM/YYYY")
-sc, k = ui.scenario_picker("p")
+with box: sc, k = ui.scenario_picker("p")
 with st.expander("Charges, target and buy price"):
     x = st.columns(4)
     brk = x[0].number_input("Brokerage % per side", 0.0, 2.5, 0.0, 0.05)
@@ -35,11 +36,11 @@ e = P.evaluate(X, i, j, qty, costs, bp)
 
 st.subheader(f"{qty:,} shares, bought {D[i]:%d %b %Y}, sold {D[j]:%d %b %Y}")
 with st.container(horizontal=True):
-    st.metric("You pay" if bp else "Expected to pay", ui.rs(e["invested"]), f"{ui.rs(e['buy_price'], 2)} a share", delta_color="off", delta_arrow="off", border=True)
-    st.metric("Typical net profit or loss", ui.rs(e["median"]), f"{e['return_pct']:+.1f}%", border=True, help="Middle outcome after charges, in the weighted blend of all models.")
-    st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), border=True, help="One outcome in ten is worse than this.")
-    st.metric("Good case (1 in 10)", ui.rs(e["p90"]), border=True, help="One outcome in ten is better than this.")
-    st.metric("Chance of any profit", f"{100*e['p_profit']:.0f}%", border=True)
+    st.metric("You pay" if bp else "Expected to pay", ui.rs(e["invested"]), f"{ui.rs(e['buy_price'], 2)} a share", delta_color="off", delta_arrow="off", border=True, height="stretch")
+    st.metric("Typical net profit or loss", ui.rs(e["median"]), f"{e['return_pct']:+.1f}%", border=True, height="stretch", help="Middle outcome after charges, in the weighted blend of all models.")
+    st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), border=True, height="stretch", help="One outcome in ten is worse than this.")
+    st.metric("Good case (1 in 10)", ui.rs(e["p90"]), border=True, height="stretch", help="One outcome in ten is better than this.")
+    st.metric("Chance of any profit", f"{100*e['p_profit']:.0f}%", border=True, height="stretch")
 st.caption(f"Charges of about {ui.rs(e['charges'])} are already taken off.")
 
 bs, bb = P.best_sell(X, i, qty, costs, bp), P.best_buy(X, 0, j)
@@ -67,6 +68,7 @@ with st.container(border=True):
     st.markdown(f"**Selling at a target instead of a date.** The close reaches **+{tgt:.0f}%** ({ui.rs(e['buy_price']*(1+tgt/100), 2)}) at some point in **{100*hit['p']:.0f}%** of simulations"
                 + (f", typically around {D[hit['i']]:%d %b %Y}" if hit["i"] else "") + f". It falls **{tgt:.0f}%** below the buy price at some point in **{100*drop['p']:.0f}%**.")
 
+st.subheader("Profit or loss by the day you sell")
 cv = bs["curve"]
 ui.fan(pd.DataFrame({"Date": D[cv.i], "low": cv.p10, "mid": cv["median"], "high": cv.p90, "Break-even": 0.0}), today_name="Net profit if sold that day", extra=["Break-even"],
        fmt="₹%,.0f", height=340, alt=f"Net profit by sell day, ending at {ui.rs(e['median'])} with a range from {ui.rs(e['p10'])} to {ui.rs(e['p90'])}")

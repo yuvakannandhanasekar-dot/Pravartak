@@ -31,6 +31,14 @@ if q: s = s[s.Name.str.contains(q, case=False, regex=False) | s.Symbol.str.conta
 if ind: s = s[s.Industry.isin(ind)]
 if liq: s = s[s.Turnover_cr >= 1]
 s = s.sort_values("Turnover_cr", ascending=False)[["Symbol", "Name", "Industry", "s0", "median", "chg", "p_up", "down", "up", "sigma", "Turnover_cr"]]
+if len(s):
+    st.subheader("Calm to jumpy, bad case to good case")
+    z = s[["Symbol", "sigma", "down", "up"]].rename(columns={"sigma": "Yearly volatility %", "down": "Bad case", "up": "Good case"}).head(400)
+    st.echarts_chart({"dataset": {"source": z}, "legend": {"top": 0, "bottom": "auto"}, "tooltip": {"trigger": "item"}, "grid": {"left": 10, "right": 24, "top": 40, "bottom": 28, "containLabel": True},
+        "xAxis": {"type": "value", "scale": True, "name": "Yearly volatility", "nameLocation": "middle", "nameGap": 28, "axisLabel": {"formatter": "%.0f%%"}}, "yAxis": {"axisLabel": {"formatter": "%+.0f%%"}},
+        "series": [{"type": "scatter", "name": c, "symbolSize": 7, "itemStyle": {"opacity": .65}, "encode": {"x": "Yearly volatility %", "y": c, "tooltip": ["Symbol", "Yearly volatility %", c]}} for c in ("Good case", "Bad case")]},
+        height=320, alt="Each stock's bad and good case against its yearly volatility: the jumpier the stock, the wider the gap")
+    st.caption(f"The {min(400, len(s))} most traded stocks in your selection. Jumpier stocks have wider ranges in both directions.")
 st.caption(f"{len(s):,} stocks. Differences in predicted change are small next to the ranges, so do not read this as a ranking of what to buy.")
 pc = lambda l, h=None: st.column_config.NumberColumn(l, format="%+.1f%%", help=h)
 st.dataframe(s, hide_index=True, height=560, alt="Forecast for every stock", column_config={

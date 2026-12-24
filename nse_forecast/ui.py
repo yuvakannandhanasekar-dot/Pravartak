@@ -1,5 +1,6 @@
 """Shared widgets and cached calls for the pages."""
 import datetime as dt
+import numpy as np
 import pandas as pd
 import streamlit as st
 from core import data, events as E, files, live, service as S
@@ -93,9 +94,10 @@ def scenario_picker(key):
 
 def fan(df, today_name="Predicted (median)", height=380, extra=(), alt="", marks=(), fmt="₹%,.2f", name="80% range"):
     """Median line with an 80% range. df has Date, low, mid, high and any `extra` line columns."""
-    d = df.assign(width=df.high - df.low)
+    d = df.assign(width=df.high - df.low); inner = {"q25", "q75"} <= set(df)
+    if inner: d["inner"] = d.q75 - d.q25
     band = {"type": "line", "stack": "b", "stackStrategy": "all", "showSymbol": False, "lineStyle": {"width": 0}, "tooltip": {"show": False}, "silent": True}
-    mid = {"type": "line", "name": today_name, "showSymbol": False, "lineStyle": {"width": 2.5}, "encode": {"x": "Date", "y": "mid", "tooltip": ["high", "mid", "low"]}}
+    mid = {"type": "line", "name": today_name, "showSymbol": False, "lineStyle": {"width": 3}, "encode": {"x": "Date", "y": "mid", "tooltip": ["high", "mid", "low"]}}
     if marks:
         mid["markLine"] = {"symbol": "none", "data": [{"xAxis": str(pd.Timestamp(x).date()), "label": {"formatter": t, "position": "insideEndTop"}} for x, t in marks]}
     opt = {"dataset": {"source": d.rename(columns={})}, "legend": {"data": [today_name, *extra], "top": 0, "bottom": "auto"}, "tooltip": {"trigger": "axis", "valueFormatter": fmt},
@@ -103,8 +105,28 @@ def fan(df, today_name="Predicted (median)", height=380, extra=(), alt="", marks
            "xAxis": {"type": "time"}, "yAxis": {"scale": True, "axisLabel": {"formatter": "₹%,.0f"}},
            "series": [mid, {**band, "name": today_name, "encode": {"x": "Date", "y": "low"}},
                       {**band, "name": today_name, "encode": {"x": "Date", "y": "width"}, "areaStyle": {"opacity": 0.16}},
+                      *([{**band, "stack": "i", "name": today_name, "encode": {"x": "Date", "y": "q25"}}, {**band, "stack": "i", "name": today_name, "encode": {"x": "Date", "y": "inner"}, "areaStyle": {"opacity": 0.24}}] if inner else []),
                       *[{"type": "line", "name": c, "showSymbol": False, "lineStyle": {"width": 1.6}, "encode": {"x": "Date", "y": c}} for c in extra]]}
     st.echarts_chart(opt, height=height, alt=alt)
+
+
+def spread(values, now, low, mid, high, now_name, alt):
+    """The simulated prices on one day as a smooth hill, with the 80% range shaded and today's price marked."""
+    v = np.asarray(values, float); a, b = np.percentile(v, [.7, 99]); a, b = min(a, now), max(b, now); g = np.linspace(a, b, 90); lv = np.log(v[v > 0]); w = 1.06 * lv.std() * len(lv) ** -.2 or .01
+    y = np.exp(-.5 * ((np.log(g)[:, None] - lv[:: max(1, len(lv) // 3000)]) / w) ** 2).sum(1) / g; d = pd.DataFrame({"Price": g, "Likelihood": 100 * y / y.max()})
+    lab = lambda t, p: {"formatter": t, "position": p, "fontWeight": 600}
+    st.echarts_chart({"dataset": {"source": d}, "grid": {"left": 12, "right": 12, "top": 44, "bottom": 8, "containLabel": True}, "tooltip": {"show": False},
+        "xAxis": {"type": "value", "min": float(a), "max": float(b), "splitLine": {"show": False}, "axisLabel": {"formatter": "₹%,.0f", "hideOverlap": True}}, "yAxis": {"show": False, "max": 104},
+        "series": [{"type": "line", "smooth": True, "showSymbol": False, "silent": True, "lineStyle": {"width": 3}, "areaStyle": {"opacity": .14}, "encode": {"x": "Price", "y": "Likelihood"},
+                    "markArea": {"silent": True, "itemStyle": {"opacity": 1}, "data": [[{"xAxis": float(low)}, {"xAxis": float(high)}]]},
+                    "markLine": {"silent": True, "symbol": "none", "data": [{"xAxis": float(now), "label": lab(now_name, "end")}]}}]}, height=230, alt=alt)
+
+
+def bars(df, x, ys, fmt, alt, height=280, flat=False):
+    """Bars from a table. `flat` lays them on their side."""
+    c, v = {"type": "category", "axisLabel": {"interval": 0} | ({"width": 190, "overflow": "truncate"} if flat else {})}, {"axisLabel": {"formatter": fmt}}
+    st.echarts_chart({"dataset": {"source": df[[x, *ys]]}, "legend": {"show": len(ys) > 1, "top": 0, "bottom": "auto"}, "tooltip": {"trigger": "axis", "valueFormatter": fmt}, "grid": {"left": 10, "right": 20, "top": 36 if len(ys) > 1 else 12, "bottom": 8, "containLabel": True},
+        "xAxis": v if flat else c, "yAxis": c if flat else v, "series": [{"type": "bar", "name": k, "barMaxWidth": 18 if flat else 40, "encode": {"y": x, "x": k} if flat else {"x": x, "y": k}} for k in ys]}, height=height, alt=alt)
 
 
 def rs(x, d=0):
