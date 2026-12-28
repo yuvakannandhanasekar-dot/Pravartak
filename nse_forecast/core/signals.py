@@ -84,6 +84,10 @@ def _judge(ticker: str) -> list[dict]:
     S = _found(ticker, f.stat().st_mtime_ns); out = []; known = files.targets(ticker)
     for d in files.documents(ticker):
         s = S[d["id"]]; r = {"id": d["id"], "title": d["title"], "on": d.get("forecast", True), "own": s["own"], "target": None, "sales": None, "notes": []}; out.append(r)
+        if d.get("about"):
+            r["own"] = False; r["notes"].append(f"It is about {d['about']}, not {data.companies().Name[ticker]} itself, so its figures are not used."); continue
+        if pd.Timestamp(d["date"]) > data.CUTOFF:
+            r["notes"].append(f"It is dated {pd.Timestamp(d['date']):%d %B %Y}, after 30 October 2026, so the forecast does not use it."); continue
         if not s["own"]:
             r["notes"].append(f"{data.companies().Name[ticker]} is not named on its first pages, so its figures may be another company's."); continue
         when = pd.Timestamp(d["date"]); p = pd.Timestamp(s["printed"]) if s["printed"] else None

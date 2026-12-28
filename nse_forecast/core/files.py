@@ -60,7 +60,7 @@ def _added(ticker: str) -> dict:
 RUPEE = re.compile(r"(?<![A-Za-z0-9])[HJ](?=\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\b|\d+\.\d|\d+\s*(?:crore|lakh|billion|million|trillion)\b)|`\s?(?=\d)")      # some PDFs draw the rupee sign with a font in which it is the letter H or J, or a backtick; "H1 FY26" is left alone
 
 
-@lru_cache(8)
+@lru_cache(32)
 def _parsed(path: str, changed: int) -> dict:
     d = json.loads(open(path, encoding="utf-8").read())
     return d | {"passages": [p | {"text": RUPEE.sub("₹", p["text"])} for p in d["passages"]]}
@@ -89,6 +89,21 @@ def _reader() -> str:
         for sub in ("ucrt64", "mingw64", "."):
             if os.path.exists(f := os.path.join(root, sub, "bin", "pdftotext.exe")): return f
     raise ValueError("The program that reads PDFs, pdftotext, was not found. It comes with Git for Windows.")
+
+
+UNIT = re.compile(r"(?:₹|`|\bRs\.?|\bINR\b|\bRupees\b|(?<![A-Za-z0-9])[HJ](?=\s*(?:in\b|cr|bi|mi|la))|(?<=\()C(?=\s+(?:in\b|cr|bi|mi|la)))\s*(?:\(?\s*in\s+)?(bn|billions?|mn|millions?|crores?|cr|lakhs?)\b|\bin\s+(?:₹|`|Rs\.?|INR|Rupees|[HJ])?\s*(billions?|millions?|crores?|lakhs?)\b", re.I)
+THOUSAND = re.compile(r"(?:₹|`|\bRs\.?|\bINR|\bRupees|\b[HJ])?\s*\bin\s+(?:₹|`|Rs\.?|INR|Rupees)?\s*(?:['’‘`]\s?000s?\b|000s\b|thousands?\b)|(?:₹|`|\bRs\.?)\s*['’‘`]\s?000s?\b", re.I)
+SAY = {"b": "billion", "m": "million", "c": "crore", "l": "lakh"}
+
+
+def unit(page: str) -> str:
+    """The unit a page's tables are in, from a heading such as "Rs Bn" or "(₹ in crore)". Nothing if there is none, or more than one."""
+    u = {SAY[(m[1] or m[2])[0].lower()] for m in UNIT.finditer(page)} | ({"thousand"} if THOUSAND.search(page) else set()); return f"₹ {u.pop()}" if len(u) == 1 else ""
+
+
+def with_unit(p: dict) -> str:
+    """A table's rows, with the unit its page gives for them."""
+    return p["text"] + (f"\n(Amounts of money in this table are in {p['unit']}.)" if p.get("unit") else "\n(The unit of the amounts in this table was not read.)" if "unit" in p else "")
 
 
 CELL = re.compile(r"\(?[-+₹$]?\s?[\d,]*\.?\d+\)?\s?(?:%|x|bps)?|-{1,2}|n\.?a\.?|nm", re.I)
@@ -143,24 +158,66 @@ def read_pdf(raw: bytes, text: list | None = None) -> tuple[list[dict], int, int
                 block += " " + s
         if block.strip(): out.append({"page": n, "title": "", "text": block.strip(), "kind": "text"})
         r = _tables(rows[n - 1]) if n <= len(rows) else []
-        out += [{"page": n, "title": "", "text": "\n".join(r[i:i + 25]), "kind": "table"} for i in range(0, len(r), 25)]
+        out += [{"page": n, "title": "", "text": "\n".join(r[i:i + 25]), "kind": "table", "unit": unit(p)} for i in range(0, len(r), 25)]
     return out, len(prose), sum(not re.search(r"\w{3}", p) for p in prose)
 
 
-def add(ticker: str, raw: bytes, title: str, date) -> dict:
-    """Adds one report to a company. Returns how much was read, and whether the company is named in it."""
+def _describe(ticker: str, d: dict, P: list[dict], first: list[str], who: dict) -> dict:
+    """What is kept about a report besides its text: is the company named in it, is it about another company of the group, and what counts in the forecast."""
+    from core import signals
+    name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
+    d = {k: v for k, v in d.items() if k != "about"} | {"names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
+    if who["name"] and not who["listed"] and who["symbol"] == ticker: d["about"] = who["name"]
+    d["says"] = signals.read(ticker, d["date"], list(enumerate(first[:5], 1)), [(p["page"], l) for p in P if p["kind"] == "table" for l in p["text"].splitlines()])
+    return d
+
+
+def _titled(title: str, name: str | None) -> str:
+    """A report's name with the company's in front, if the report's own name does not say whose it is."""
+    return title if not name or name.split()[0].lower() in title.lower() else f"{name}: {title}"[:120]
+
+
+def add(ticker: str, raw: bytes, title: str, date, file_name: str | None = None) -> dict:
+    """Adds one report to a company. Returns how much was read, and whether the company is named in it.
+
+    With `file_name`, the report goes to the company that its first pages and file name say it is about, whatever `ticker` is; `ticker` is used only if they do not say.
+    "ticker" in the result is where it went, and "filed_by" is "header" if the report itself decided that."""
+    from core import header
     date = pd.Timestamp(date)
     if date > data.CUTOFF: raise ValueError("Only reports dated up to 30 October 2026 can be added, so that nothing later reaches the assistant.")
     title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; first = []; P, pages, blank = read_pdf(raw, first)
+    if (on := header.dated(first[0])) is not None and on > data.CUTOFF: raise ValueError(f"That report is dated {on.day} {on:%B %Y} on its first page. Only reports up to 30 October 2026 can be added.")
+    who = header.whose(first, file_name) if file_name is not None else {"symbol": None, "name": None, "listed": False}; by = "header" if who["symbol"] else "choice"; ticker = who["symbol"] or ticker
+    if who["symbol"]: title = _titled(title, who["name"])
     if not P: raise ValueError("No sentences or tables were found in that PDF.")
     d = _added(ticker); i = uuid.uuid4().hex[:8]
     if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
-    name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
-    info = {"id": i, "title": title, "date": str(date.date()), "pages": pages, "blank": blank, "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
-    from core import signals
-    info["says"] = signals.read(ticker, date, list(enumerate(first[:5], 1)), [(p["page"], l) for p in P if p["kind"] == "table" for l in p["text"].splitlines()])
+    info = _describe(ticker, {"id": i, "title": title, "date": str(date.date()), "pages": pages, "blank": blank, "passages": len(P)}, P, first, who)
     d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d); _index(ticker)      # built now, so that the first question need not wait
-    return info
+    return info | {"ticker": ticker, "filed_by": by, "header_name": who["name"]}
+
+
+def move(ticker: str, doc: str, to: str, about: str | None = None, date=None) -> dict:
+    """Puts a report that was added to one company under another. `about` names a company of the group that is not listed itself. `date` corrects the report's date."""
+    if to not in data.companies().index: raise ValueError("That company is not on the NSE list.")
+    a, b = _added(ticker), _added(to); d = next(x for x in a["documents"] if x["id"] == doc); P = [p for p in a["passages"] if p["file"] == doc]
+    if to == ticker or any(x["id"] == doc for x in b["documents"]): raise ValueError("The report is already there.")
+    d = d | {"date": str(pd.Timestamp(date or d["date"]).date()), "title": _titled(d["title"], about)}; P = [p | {"source": d["title"], "date": d["date"]} for p in P]; first = defaultdict(str)
+    for p in P: first[p["page"]] += p["text"] + "\n"
+    d = _describe(to, d, P, [first[n] for n in range(1, 6)], {"symbol": to, "name": about, "listed": about is None}); b["documents"].append(d); b["passages"] += P
+    _save(to, b); remove(ticker, doc); _index(to)      # saved in its new place before it is taken from the old one
+    return d
+
+
+def group(question: str) -> str | None:
+    """The stock under which reports on a company named in the question are kept, if that company is not listed itself, such as ICICI Securities."""
+    from core import header
+    q = " " + " ".join(header._tokens(question)) + " "; root = _dir(TICKER).parent
+    for f in sorted(root.glob("*/added.json")) if root.exists() else []:
+        t = f.parent.name.removesuffix(".NS") + ".NS"
+        for d in documents(t):
+            if d.get("about") and f" {' '.join(header._short(d['about']))} " in q: return t
+    return None
 
 
 def use_in_forecast(ticker: str, doc: str, on: bool) -> None:
@@ -274,26 +331,38 @@ def _named_in(question: str, d: dict) -> set:
     return set(words(question.replace("_", " "))) & set(words(d["title"].replace("_", " "))) - {"annual", "report", "integrated", "result", "2025", "2026", "fy26", "fy25"}
 
 
-def search(question: str, k: int = 5, ticker: str = TICKER) -> list[dict]:
-    """The passages that best match a question (BM25 word matching), best first, with a score."""
+def _row_named(p: dict, q: list[str]) -> bool:
+    """Is there a row of figures with exactly the name asked about, such as "Total income"?"""
+    q = {w for w in q if not DATE.fullmatch(w) and not re.fullmatch(r"(?:fy|q)\d+\w*", w)}; return bool(q) and p["kind"] == "table" and any(set(words(re.sub(r"\([^)]*\)", " ", x.split(":")[0]))) == q for x in p["text"].splitlines())
+
+
+def search(question: str, k: int = 5, ticker: str = TICKER, skip=()) -> list[dict]:
+    """The passages that best match a question (BM25 word matching), best first, with a score. `skip` holds the ids of added reports to leave out."""
     if not passages(ticker):
         return []
-    source, question = _cited(question, ticker); q = list(dict.fromkeys(words(question))); D, idf, size = _index(ticker); P = passages(ticker)
+    asked = question; source, question = _cited(question, ticker); q = list(dict.fromkeys(words(question))); D, idf, size = _index(ticker); P = passages(ticker)
     if not q:
         return []
     who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
     if k >= 4 and len(P) > 1500 and not has(ticker): k += 2      # a long report has more places to look
     apart = {d["id"] for d in documents(ticker) if d["id"] in _others(ticker) and not _named_in(question, d)}      # about someone else, and not asked for by name
+    kin = {d["id"] for d in documents(ticker) if d.get("about") and not (_named_in(question, d) - set(words(data.companies().Name[ticker])))}      # about another company of the group
+    ours = len(P) - len(_held(ticker)["passages"]); asks = [w for w in q if w not in set(words(data.companies().Name[ticker]))]
     old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
     for i, p in enumerate(P):
+        if p["file"] in skip: continue
         s = sum(idf[w] * (.4 if DATE.fullmatch(w) else 1) * D[i][w] * 2.2 / (D[i][w] + 1.2 * (.4 + .6 * size[i])) for w in q if w in D[i])
         if s:
-            s *= p["weight"] * (.4 if p["file"] in apart else 1) * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1); out.append((s, i))
+            s *= p["weight"] * (.4 if p["file"] in apart else .6 if p["file"] in kin else 1) * (2 if p["file"] in who else 1) * (1.4 if old and p["file"] == "icici" else 1) * (2.5 if i >= ours and p["kind"] == "table" and _row_named(p, asks) else 1); out.append((s, i))
     out.sort(key=lambda x: (-x[0], x[1])); own = len(P) - len(_held(ticker)["passages"]); good = lambda L, n: [x for x in L[:n] if x[0] >= .35 * L[0][0]]
     a, b = [x for x in out if x[1] < own], [x for x in out if x[1] >= own]
-    if source and (c := [x for x in out if P[x[1]]["file"] == source["id"]]):
+    one = {source["id"]} if source else set()
+    if source and source.get("about"):      # "ICICI Securities' revenue" names a company, not one of its reports, unless the report's own words are used too
+        kinds = [d for d in documents(ticker) if d.get("about") == source["about"]]; plain = set(words(source["about"])) | set(words(data.companies().Name[ticker]))
+        if not _named_in(asked, source) - plain: one = {d["id"] for d in kinds}
+    if source and (c := [x for x in out if P[x[1]]["file"] in one]):
         if FIGURES.search(question): c = sorted(((s * (1.8 if P[i]["kind"] == "text" and _beside(P[i]["text"], q) else 1), i) for s, i in c), key=lambda x: (-x[0], x[1]))
-        top = good(c, max(k, 7)) + good([x for x in out if P[x[1]]["file"] != source["id"]], 1) * (k > 3)
+        top = good(c, max(k, 7)) + good([x for x in out if P[x[1]]["file"] not in one], 1) * (k > 3)
     elif a and b and k > 1:      # files that were checked by hand keep their places, and come first unless an added report fits far better
         top = good(a, k) + good(b, 3) if a[0][0] >= .6 * b[0][0] else good(b, 3) + good(a, k)
     else: top = good(out, k)
@@ -326,9 +395,9 @@ def _which(question: str, ticker: str) -> dict | None:
     """The added report a question means: the one whose name it uses, or else the newest."""
     d = documents(ticker); own = set(words(data.companies().Name[ticker])); q = set(words(question)) - own; hit = [len(q & (set(words(x["title"])) - own - {"report"})) for x in d]
     if re.search(r"\b(?:annual|integrated)\b", question, re.I) and not any(_named_in(question, x) - own for x in d):      # "the annual report": the longest one that is about this company
-        if a := [x for x in d if x["id"] not in _others(ticker) and x["pages"] >= 60]: return max(a, key=lambda x: (x["date"][:4], x["pages"]))
+        if a := [x for x in d if x["id"] not in _others(ticker) and x["pages"] >= 60]: return max(a, key=lambda x: (not x.get("about"), x["date"][:4], x["pages"]))
     if not d or (has(ticker) and not max(hit)): return None      # HDFC Bank also has its supplied files, so the report must be named
-    return max(zip(hit, d, range(len(d))), key=lambda x: (x[0], x[1]["date"], x[2]))[1]
+    return max(zip(hit, d, range(len(d))), key=lambda x: (x[0], not x[1].get("about"), x[1]["date"], x[2]))[1]
 
 
 def direct(question: str, ticker: str | None) -> dict | None:
@@ -386,7 +455,7 @@ def where(p: dict) -> str:
 
 
 def shown(P: list[dict]) -> list[dict]:
-    return [{"source": where(p), **({"title": p["title"]} if p["title"] else {}), "text": p["text"]} for p in P]
+    return [{"source": where(p), **({"title": p["title"]} if p["title"] else {}), "text": with_unit(p)} for p in P]
 
 
 def lookup(question: str, k: int = 5) -> dict:

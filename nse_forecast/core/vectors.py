@@ -4,7 +4,7 @@ A small model in Ollama (qwen3-embedding, on this computer) turns each passage i
 company, title, page, date, publisher, link and kind. A question is turned into numbers the same way, and the passages closest to it are returned.
 Nothing here is trained. If Ollama is not running, every function gives nothing back, and the agent uses keyword search alone."""
 from __future__ import annotations
-import hashlib, json, threading, time, urllib.request
+import hashlib, json, os, re, threading, time, urllib.request
 from functools import lru_cache
 import pandas as pd
 from core import data, files, qwen
@@ -16,6 +16,7 @@ FIRST = .1      # chosen on the questions in tests/file_questions.py
 ASK = "Instruct: Given a question about a company listed on India's stock exchange, retrieve passages that answer it\nQuery: "
 BUSY: dict[str, tuple[int, int]] = {}      # companies whose files are being added now: (done, all)
 _lock = threading.Lock()
+_HELD: list = []      # open lock files
 
 
 class Unavailable(Exception):
@@ -35,15 +36,31 @@ def embed(texts: list[str], timeout: float = 60) -> list[list[float]]:
 def _question(q: str) -> tuple: return tuple(embed([ASK + q], 20)[0])
 
 
+def _claim(path: str):
+    """Lets one program at a time use the database. ChromaDB is not made for two, which can damage it. The claim ends with the program."""
+    os.makedirs(path, exist_ok=True); f = open(os.path.join(path, "in_use.lock"), "a+b")
+    try:
+        if os.name == "nt": import msvcrt; f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else: import fcntl; fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e: f.close(); raise Unavailable("Another program is using the vector database") from e
+    return f
+
+
 @lru_cache(4)
 def _client(path: str):
     import chromadb
+    _HELD.append(_claim(path))
     from chromadb.config import Settings
     return chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
 
 
+def _home():
+    f = DIR / "current.txt"; return DIR / f.read_text().strip() if f.exists() else DIR
+
+
 def _col(name: str):
-    try: return _client(str(DIR)).get_or_create_collection(f"{name}-{MODEL.replace(':', '-')}", embedding_function=None, configuration={"hnsw": {"space": "cosine"}})
+    try: return _client(str(_home())).get_or_create_collection(f"{name}-{MODEL.replace(':', '-')}", embedding_function=None, configuration={"hnsw": {"space": "cosine"}})
+    except Unavailable: raise
     except Exception as e: raise Unavailable("The vector database could not be opened") from e
 
 
@@ -76,10 +93,22 @@ def sync(t: str, on_step=lambda done, all: None) -> int:
     return len(new)
 
 
+def _repair(e: Exception) -> bool:
+    """If the index is damaged, which can happen when two programs write to it at once, a new database is started in a folder of its own. It holds only copies, so it is filled again from the files.
+    The damaged one is not touched: working on it can use up all of the computer's memory."""
+    if not re.search(r"hnsw|segment reader|compactor", str(e), re.I): return False
+    try: (DIR / "current.txt").write_text(f"new-{time.time_ns()}"); return True
+    except OSError: return False
+
+
 def ready(t: str) -> bool:
     """Are all of a company's files in the database? If not, they are added in the background, and keyword search is used meanwhile."""
     try: new, gone = missing(t)
     except Unavailable: return False
+    except Exception as e:
+        if not _repair(e): return False
+        try: new, gone = missing(t)
+        except Exception: return False
     if not (new or gone): return True
     if t not in BUSY:
         BUSY[t] = (0, len(new)); threading.Thread(target=_quietly, args=(t,), daemon=True).start()

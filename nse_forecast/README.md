@@ -49,6 +49,10 @@ You can also paste a key under Connection on the Assistant page; it stays in mem
 
 PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. One report can have up to 2,000 pages and 400 MB. The assistant can also be asked for a given page or a summary. Scanned PDFs without text are refused.
 
+A report is filed under the company named in it, whichever stock is open (`core/header.py`). Rules, not a language model, read the first pages and the file name. A company that is not listed itself, such as ICICI Securities, goes to the listed owner that its report names; its figures are never used as the owner's. If no company is clear, the report stays with the open stock. Each table also keeps the unit its page gives, and an answer that puts an amount in another unit is refused.
+
+Only one program at a time can use the vector database, because two can damage it. A second one searches by keyword.
+
 An added report also changes that company's forecast (`core/signals.py`), for the first 12 months. Two figures are read from it by rules: a broker's target price, and sales growth against the same period a year before. Targets are lowered by how far HDFC Bank's past targets missed and weighed by their uncertainty. Sales growth adds what it added in the past (`python -m build.growth_test`, `data/growth_test.json`), which is very little and did not reduce the forecast error on later dates. Nothing is used from a report that does not name the company on its first pages, a target older than six months, results older than 15 months, or a target that does not fit the share price on its day. Each report can be switched off on the Company files page, which also says what was found and on which page. The All stocks table is worked out in advance and leaves added reports out.
 
 ## Forecast diary

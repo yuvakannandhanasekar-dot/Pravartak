@@ -78,3 +78,23 @@ def test_without_the_model_keyword_search_still_works(db, monkeypatch):
 
 def test_blending_puts_shared_passages_first():
     p = lambda n: {"title": "r", "page": n, "text": f"text {n}", "score": .5}; L = G._blend([p(1), p(2)], [p(2), p(3)]); assert L[0]["page"] == 2 and L[0]["how"] == "both" and {x["page"] for x in L} == {1, 2, 3}
+
+
+def test_only_one_program_uses_the_database(tmp_path):
+    import pathlib, subprocess, sys
+    held = V._claim(str(tmp_path)); root = pathlib.Path(V.__file__).parents[1]
+    code = f"import sys; sys.path.insert(0, {str(root)!r})\nfrom core import vectors as V\ntry: V._claim({str(tmp_path)!r}); print('open')\nexcept V.Unavailable: print('busy')"
+    run = lambda: subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+    assert run() == "busy"; held.close(); assert run() == "open"
+
+
+def test_a_damaged_index_is_left_alone_and_made_again(db, monkeypatch):
+    import time
+    db.DIR.mkdir(parents=True, exist_ok=True); real, calls = db.missing, []
+    def broken(t):
+        calls.append(t)
+        if len(calls) == 1: raise RuntimeError("Error loading hnsw index")
+        return real(t)
+    monkeypatch.setattr(db, "missing", broken); assert not db.ready(T); end = time.time() + 20
+    while db.BUSY and time.time() < end: time.sleep(.05)
+    assert db._home().name.startswith("new-") and db._home() != db.DIR and db.ready(T)

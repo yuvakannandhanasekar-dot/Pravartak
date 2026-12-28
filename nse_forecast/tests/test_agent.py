@@ -119,7 +119,7 @@ def test_the_web_is_not_read_unless_asked_for(net, monkeypatch):
 
 def test_files_are_still_answered_from_with_the_web_off(net, monkeypatch):
     monkeypatch.setattr(files, "_added", lambda t: {"documents": [], "passages": []}); p = {"id": "a-0", "file": "a", "page": 7, "title": "", "text": "The wind turbine order book of the company stood at 5,600 MW.", "kind": "text", "source": "Annual report", "date": "2026-06-01", "weight": 1.0}
-    monkeypatch.setattr(files, "passages", lambda t=T: [p] if t == T else []); monkeypatch.setattr(files, "search", lambda q, k=5, t=T: [p] if t == T else []); net["replies"] = ["The order book stood at 5,600 MW [1]."]
+    monkeypatch.setattr(files, "passages", lambda t=T: [p] if t == T else []); monkeypatch.setattr(files, "search", lambda q, k=5, t=T, skip=(): [p] if t == T else []); net["replies"] = ["The order book stood at 5,600 MW [1]."]
     r = G.ask("qwen3.5:9b", "what is the wind turbine order book of suzlon", T, today=NOW); assert r["details"]["status"] == "answered" and r["sources"][0]["type"] == "your file" and r["sources"][0]["page"] == 7 and not net["asked"]
 
 

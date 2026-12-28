@@ -65,7 +65,8 @@ if t in vectors.BUSY:
 if msg := st.session_state.pop("c_msg", None):
     (st.success if msg[0] else st.warning)(msg[1])
 with st.form("c_add", clear_on_submit=True):
-    up = st.file_uploader(f"Add a PDF about {co.Name}", type="pdf", max_upload_size=files.MAX_MB, help=f"For example a results filing, annual report or broker report, up to {files.MAX_PAGES:,} pages. It stays on this computer.")
+    up = st.file_uploader(f"Add a PDF about {co.Name} or any other company", type="pdf", max_upload_size=files.MAX_MB, help=f"For example a results filing, annual report or broker report, up to {files.MAX_PAGES:,} pages. It stays on this computer.")
+    auto = st.checkbox("File it under the company named in the report", value=True, help=f"The app reads the company's name from the first pages and the file name. A report on ICICI Bank goes to ICICI Bank, whichever stock is open. Untick to keep it under {co.Name}.")
     a, b = st.columns(2)
     title = a.text_input("Name", placeholder="For example: Q2 FY27 results filing", max_chars=80)
     when = b.date_input("Date of the report", None, min_value="2000-01-01", max_value=data.CUTOFF.date(), format="DD/MM/YYYY", help="Up to 30 October 2026, so that nothing later reaches the assistant.")
@@ -75,8 +76,9 @@ with st.form("c_add", clear_on_submit=True):
         else:
             try:
                 with st.spinner("Reading the PDF. A very long one can take a minute or two."):
-                    r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when); vectors.ready(t)
-                st.session_state.c_msg = (True, f"Added {r['title']}: {r['pages']:,} pages." + (f" {r['blank']:,} of them have no readable text, so the assistant cannot see those. They may be pictures." if r["blank"] > .05 * r["pages"] else "") + " You can now ask the assistant about it.") if r["names_company"] else (False, f"Added {r['title']}, but {co.Name} is not named in it. Remove it if it belongs to another company.")
+                    r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when, up.name if auto else None); to = r["ticker"]; nm = data.companies().Name[to]; vectors.ready(to)
+                where = "" if to == t and not r.get("about") else f" It is filed under **{nm}**, because it is about {r['header_name']}" + (", which is not listed itself." if r.get("about") else ".")
+                st.session_state.c_msg = (True, f"Added {r['title']}: {r['pages']:,} pages." + (f" {r['blank']:,} of them have no readable text, so the assistant cannot see those. They may be pictures." if r["blank"] > .05 * r["pages"] else "") + where + f" You can now ask the assistant about {nm}.") if r["names_company"] else (False, f"Added {r['title']}, but it does not name {co.Name}, and no other listed company could be read from its first pages. Remove it if it belongs to another company.")
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
