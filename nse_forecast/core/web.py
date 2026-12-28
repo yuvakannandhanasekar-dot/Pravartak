@@ -1,4 +1,4 @@
-"""Stock information read from the web while a question is being answered. Nothing is stored on disk.
+"""Stock information read from the web while a question is being answered. The agent keeps what it read in the vector database (core/vectors.py).
 
 Only the sources below are ever opened, and an item is kept only if it is about the NSE-listed company asked about (or, for market questions, about shares).
 Headlines and the summaries that publishers put in their feeds are read, not whole articles."""

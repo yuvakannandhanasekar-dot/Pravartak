@@ -17,13 +17,15 @@ First time on another machine: `python -m venv .venv`, then `.venv\Scripts\pip i
 
 The Assistant page has three modes, chosen under Connection.
 
-**Stock agent** (the default) is Qwen 3.5 on this computer, free through [Ollama](https://ollama.com): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. It answers only about NSE-listed companies and this app, and only from three places, each of which can be switched off under Connection:
+**Stock agent** (the default) is Qwen 3.5 on this computer, free through [Ollama](https://ollama.com): install Ollama, run `ollama pull qwen3.5:9b` and `ollama pull qwen3-embedding:0.6b`, and reload the page. It answers only about NSE-listed companies and this app, and only from three places, each of which can be switched off under Connection:
 
 - files the user added: PDFs from the Company files page, the supplied HDFC Bank files and the reasons in the 2026 trend report;
 - stock information read from the web when a question is asked: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. No other address is opened;
 - the app's own pages: Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers.
 
 `core/agent.py` checks the question, finds the passages and gives Qwen those and nothing else; `core/web.py` reads the web; `core/qwen.py` only talks to Ollama. `core/pages.py` reads the dates, share numbers, prices and conditions in a question, runs the same calculations as the page, and writes the result as passages, so the figures match the page. Qwen has no tools and does no arithmetic. It does not see the stored company accounts or daily price records, and asking it for a forecast does not add to the diary. An answer is shown only if every figure and source number in it matches the passages. Each answer carries its sources: title, publisher, link or page, date, time read and relevance, which can be downloaded as JSON. Qwen is not retrained, and what it learned before cannot be deleted from the model, so the check on figures is the safeguard. Claims without figures are not checked. With the web on, the company's name and the main words of the question go to Google News, and its symbol to Yahoo Finance.
+
+`core/vectors.py` is the vector database. `qwen3-embedding:0.6b`, a small model in Ollama, turns every passage of the user's files and every web item the agent reads into 1,024 numbers, and ChromaDB keeps them in `data/vectors` (outside git) with their company, title, page, date, publisher, link and kind. A question is turned into numbers too, and the closest passages are combined with the keyword matches (reciprocal rank fusion). Nothing is trained. New PDFs are added in the background, about 23 passages a second on this computer's graphics card, and removed PDFs are taken out. Older stored news can be used in later answers; stored figures such as prices are used only if Yahoo Finance cannot be read. `python -m core.vectors` adds every file at once. Without the embedding model, the agent uses keyword search alone.
 
 **Claude** and **App data** use the app's own data and forecasts. App data has no AI: it matches questions to the topics in `core/knowledge.py`, and says so when it has no answer. For Claude, sign in before starting the app:
 

@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 import ui
-from core import company as C, data, files, rag
+from core import company as C, data, files, rag, vectors
 
 t = st.session_state.stock
 co = data.companies().loc[t]
@@ -52,7 +52,9 @@ for d in files.documents(t):
     with st.container(horizontal=True, vertical_alignment="center"):
         st.markdown(f"**{d['title']}**, {pd.Timestamp(d['date']):%d %b %Y}: {d['pages']:,} pages, {d['passages']:,} passages")
         if st.button("Remove", key=f"rm_{d['id']}", icon=":material/delete:", type="tertiary"):
-            files.remove(t, d["id"]); st.rerun()
+            files.remove(t, d["id"]); vectors.ready(t); st.rerun()
+if t in vectors.BUSY:
+    st.caption(f"Adding to the vector database: {vectors.BUSY[t][0]:,} of {vectors.BUSY[t][1]:,} passages done. You can already ask about these reports, by keyword.")
 if msg := st.session_state.pop("c_msg", None):
     (st.success if msg[0] else st.warning)(msg[1])
 with st.form("c_add", clear_on_submit=True):
@@ -66,7 +68,7 @@ with st.form("c_add", clear_on_submit=True):
         else:
             try:
                 with st.spinner("Reading the PDF. A very long one can take a minute or two."):
-                    r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when)
+                    r = files.add(t, up.getvalue(), title or up.name.rsplit(".", 1)[0], when); vectors.ready(t)
                 st.session_state.c_msg = (True, f"Added {r['title']}: {r['pages']:,} pages." + (f" {r['blank']:,} of them have no readable text, so the assistant cannot see those. They may be pictures." if r["blank"] > .05 * r["pages"] else "") + " You can now ask the assistant about it.") if r["names_company"] else (False, f"Added {r['title']}, but {co.Name} is not named in it. Remove it if it belongs to another company.")
                 st.rerun()
             except ValueError as e:

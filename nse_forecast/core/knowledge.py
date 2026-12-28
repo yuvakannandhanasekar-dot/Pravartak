@@ -366,7 +366,7 @@ def supplied_files(t):
 
 def searching(t):
     return ("The assistant uses **retrieval-augmented generation (RAG)** for every stock: it finds the relevant text first, then answers from it.\n\n"
-            "**The Stock agent (Qwen)** uses what the app's pages work out, the files you added and a fixed list of stock sources on the web: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. An answer is shown only if its figures and source numbers match what was read. For Claude and App data it works like this:\n\n"
+            "**The Stock agent (Qwen)** uses what the app's pages work out, the files you added and a fixed list of stock sources on the web: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. It searches your files and the web items it has read in a vector database, which finds passages by meaning, and also by keyword. An answer is shown only if its figures and source numbers match what was read. For Claude and App data it works like this:\n\n"
             "1. **Library:** each stock's business description, accounts, people, owners, yearly prices, events and shocks are written out as short passages with their source. PDF reports you add are split into passages with page numbers.\n"
             "2. **Search:** your question is matched to the passages by word matching (BM25) with a list of synonyms. A question such as *which companies make solar panels* searches the descriptions of all companies.\n"
             "3. **Answer:** the best passages go to Claude, which answers from them. Basic mode shows the passages themselves.\n\n"

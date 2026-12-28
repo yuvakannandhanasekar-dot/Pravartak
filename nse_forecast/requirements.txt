@@ -8,3 +8,4 @@ streamlit>=1.60
 anthropic>=1.0
 pytest>=8.0
 lightgbm>=4.5
+chromadb>=1.5
