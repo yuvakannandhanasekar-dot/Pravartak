@@ -17,12 +17,13 @@ First time on another machine: `python -m venv .venv`, then `.venv\Scripts\pip i
 
 The Assistant page has three modes, chosen under Connection.
 
-**Stock agent** (the default) is Qwen 3.5 on this computer, free through [Ollama](https://ollama.com): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. It answers only about NSE-listed companies, and only from two places:
+**Stock agent** (the default) is Qwen 3.5 on this computer, free through [Ollama](https://ollama.com): install Ollama, run `ollama pull qwen3.5:9b`, and reload the page. It answers only about NSE-listed companies and this app, and only from three places, each of which can be switched off under Connection:
 
 - files the user added: PDFs from the Company files page, the supplied HDFC Bank files and the reasons in the 2026 trend report;
-- stock information read from the web when a question is asked: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. No other address is opened.
+- stock information read from the web when a question is asked: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. No other address is opened;
+- the app's own pages: Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers.
 
-`core/agent.py` checks the question, finds the passages and gives Qwen those and nothing else; `core/web.py` reads the web; `core/qwen.py` only talks to Ollama. Qwen has no tools and no route to the app's prices, accounts, forecasts, events or diary, and `tests/test_agent.py` checks that. An answer is shown only if every figure and source number in it matches the passages. Each answer carries its sources: title, publisher, link or page, date, time read and relevance, which can be downloaded as JSON. Qwen is not retrained, and what it learned before cannot be deleted from the model, so the check on figures is the safeguard. Claims without figures are not checked. With the web on, the company's name and the main words of the question go to Google News, and its symbol to Yahoo Finance.
+`core/agent.py` checks the question, finds the passages and gives Qwen those and nothing else; `core/web.py` reads the web; `core/qwen.py` only talks to Ollama. `core/pages.py` reads the dates, share numbers, prices and conditions in a question, runs the same calculations as the page, and writes the result as passages, so the figures match the page. Qwen has no tools and does no arithmetic. It does not see the stored company accounts or daily price records, and asking it for a forecast does not add to the diary. An answer is shown only if every figure and source number in it matches the passages. Each answer carries its sources: title, publisher, link or page, date, time read and relevance, which can be downloaded as JSON. Qwen is not retrained, and what it learned before cannot be deleted from the model, so the check on figures is the safeguard. Claims without figures are not checked. With the web on, the company's name and the main words of the question go to Google News, and its symbol to Yahoo Finance.
 
 **Claude** and **App data** use the app's own data and forecasts. App data has no AI: it matches questions to the topics in `core/knowledge.py`, and says so when it has no answer. For Claude, sign in before starting the app:
 

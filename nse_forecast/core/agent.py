@@ -1,8 +1,9 @@
-"""The stock agent: Qwen answering only from (1) files the user added and (2) stock information read from the web.
+"""The stock agent: Qwen answering only from (1) files the user added, (2) stock information read from the web, and (3) the app's own pages:
+Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers.
 
-It has no tools and no way to reach the app's own prices, accounts, forecasts, event list or diary. For each question this module
-  1. checks that the question is about NSE-listed stocks,
-  2. finds the best passages in the user's files (core/files.py) and in the allowed web sources (core/web.py),
+It has no tools. The app's data reaches it only as passages made by core/pages.py, and not at all when "App pages" is switched off. For each question this module
+  1. checks that the question is about NSE-listed stocks or this app,
+  2. has the app's pages work out what was asked, and finds the best passages in the user's files (core/files.py) and in the allowed web sources (core/web.py),
   3. gives Qwen those numbered passages and nothing else,
   4. refuses an answer with figures or source numbers that are not in the passages, and
   5. returns the answer with details of every source.
@@ -11,14 +12,14 @@ from __future__ import annotations
 import math, re, time
 from collections import Counter
 import pandas as pd
-from core import assistant as A, data, files, knowledge as K, qwen, rag, record, web
+from core import assistant as A, data, files, pages, qwen, rag, record, web
 
-ABOUT = "I only answer questions about companies listed on the NSE, using the files you added and stock information from the web."
-FORECAST = "I don't have access to this app's forecasts, so I can't predict a price. See the *Forecast* and *Profit planner* pages for that. I can tell you what your files and the web say, for example analysts' targets or recent news."
-NOTHING = "I found nothing about that in the files you added or in the stock sources I can read on the web."
+ABOUT = "I only answer questions about companies listed on the NSE, using the files you added, stock information from the web and this app's pages."
+FORECAST = "*App pages* is switched off under *Connection*, so I can't see this app's forecasts. Turn it on, or open the *Forecast* and *Profit planner* pages. I can tell you what your files and the web say, for example analysts' targets or recent news."
+NOTHING = "I found nothing about that in the sources I can read: the files you added, stock pages on the web and this app's pages."
 RULES = f"""You are a research agent for stocks listed on India's National Stock Exchange (NSE).
 
-You are given numbered passages from two places: files the user added, and stock information read from the web just now. They are your only source.
+You are given numbered passages from up to three places: files the user added, stock information read from the web just now, and APP PAGE passages, which this forecasting app calculated for this question. They are your only source.
 - Answer only from the passages. Never use anything you remember, even if you are sure of it. If they do not answer the question, reply with exactly NOT_FOUND.
 - After each fact put the number of its passage in square brackets, like this: Revenue was ₹4,869 crore [2]. Every sentence with a fact needs one.
 - Copy figures, units and dates exactly. Do not calculate, convert or round.
@@ -26,8 +27,12 @@ You are given numbered passages from two places: files the user added, and stock
 - If a file and the web disagree, or two dates differ, give both with their dates. Prefer the newest for anything current.
 - A headline is a claim by its publisher: write "according to" and the publisher. Do not add reasons the passages do not give.
 - For why a price moved, give the price change and what headlines from the same days say about it, with their publishers. If none gives a cause, say that the sources do not state one.
-- Never predict a price, and never say whether to buy or sell. You may report what analysts said, and who said it.
-- Answer in the first sentence, then add only what matters, in plain English and under 150 words. Do not list the sources at the end, because the app shows them."""
+- Never predict a price yourself, and never say whether to buy or sell. You may report what analysts said, and who said it, and what the app's models calculated.
+- For a forecast or profit from an APP PAGE, use the blended figures unless a model is named. Give the likely range or the bad and good cases with it, and the dates. Call it an estimate. State anything the passage says was assumed. Keep "profit" and "loss" exactly as written.
+- If asked whether to buy, sell or hold, say in the first sentence that this is the user's own decision, then give the figures on both sides. Do not tell them to do it or not to do it.
+- For the best day to buy or sell, give the day the passage names as the models' day, and what it says about how far to rely on it.
+- If the question compares or ranks several things, use a short table or list.
+- Answer in the first sentence, then add only what matters, in plain English and under 150 words, or 220 for a comparison or list. Do not list the sources at the end, because the app shows them."""
 
 ASKED = re.compile(r"\b(?:stocks?|shares?|compan(?:y|ies)|firm|nifty|sensex|nse|markets?|sectors?|results?|quarter|profits?|loss|revenue|sales|income|margins?|debt|cash|assets|dividends?|bonus|splits?|price|high|low|valu\w+|p/?e|eps|targets?|analysts?|brokers?|news|headlines?|announce\w*|filings?|orders?|contracts?|ceo|cfo|md|chairman|directors?|promoters?|owners?|owns|management|employees|branches|business|products?|segments?|reports?|files?|documents?|pages?|summar\w+|risks?|growth|strategy|capex|capacity|merger|acquisition|ipo|exports?|fy ?'?\d\d|csr|esg|n?npas?|nim|casa|roe|loans?|deposits?|advances|customers?|plants?|factor(?:y|ies)|projects?|subsidiar\w+|auditors?|board|it|its|they|their|this|fell|fall|rose|rise|drop\w*|up|down)\b", re.I)
 MARKETWIDE = re.compile(r"\b(?:stocks|shares|companies|nifty|sensex|markets?|sectors?|ipos?|gainers|losers|banks)\b", re.I)
@@ -89,6 +94,20 @@ def scope(q: str, selected: str | None, before: list[str] = []) -> tuple[str, li
     return ("stock", out) if out else ("market", [])
 
 
+def app_pages(q: str, selected: str | None, before: list[str], today: pd.Timestamp) -> tuple[str, list[str], list[str]]:
+    """(the question with what a short follow-up leaves out, the pages it is about, the companies it names)."""
+    kind, named = scope(q, None, before); named = named if kind in ("stock", "forecast") else []
+    if (w := pages.wanted(q, named, today)): return q, w, named
+    if before and len(q.split()) <= 9 and (pages.AGAIN.search(q) or named and len(q.split()) <= 3) and not ASKS_WEB.search(q):      # "and in 1 year?", "what about TCS?"
+        old = before[-1]; _, was = scope(old, None, before[:-1]); w = pages.wanted(old, was, today)
+        if w:
+            D, L = pages._dates(q, today); rest = old
+            if D or L: rest = re.sub(r"\b(?:in|after|for|on|by|over|next)?\s*(?:the )?(?:\d+|a|an|one|two|three|four|five|six|nine|ten|twelve|next)[ -](?:day|week|month|year)s?\b|\b(?:on|by|in) \d{1,2} \w+(?: 20\d\d)?|\btomorrow\b", " ", old, flags=re.I)
+            if named: rest = pages._bare(rest, was)
+            return f"{rest.rstrip(' ?.')} {q}", w, named or was
+    return q, [], named
+
+
 def retrieve(q: str, tickers: list[str], today: pd.Timestamp, use_files: bool = True, use_web: bool = True) -> tuple[list[dict], dict]:
     """The best passages for a question, best first, and what was read to find them."""
     out, read = [], {"files_searched": 0, "web_items_read": 0, "sources_unavailable": []}; now = today + pd.Timedelta(days=1); each = 1 if len(tickers) < 2 else 2
@@ -111,12 +130,13 @@ def retrieve(q: str, tickers: list[str], today: pd.Timestamp, use_files: bool = 
 def _prompt(q: str, P: list[dict], tickers: list[str], today: pd.Timestamp, before: list[str]) -> str:
     who = ", ".join(f"{data.companies().Name[t]} ({t[:-3]})" for t in tickers) or "NSE-listed shares in general"; room = 15000; rows = []
     for i, p in enumerate(P, 1):
-        x = p["text"][:min(3200, room)]; room -= len(x)
-        rows.append(f"[{i}] {'USER FILE' if p['origin'] == 'file' else 'WEB'} | {p['title']}" + (f", page {p['page']}" if p.get("page") else "") + f" | {p['publisher']}" + (f" | {p['date']:%d %B %Y}" if p["date"] is not None else "") + f"\n{x}")
+        x = p["text"][:min(4200, room)]; room -= len(x)
+        rows.append(f"[{i}] {dict(file='USER FILE', app='APP PAGE').get(p['origin'], 'WEB')} | {p['title']}" + (f", page {p['page']}" if p.get("page") else "") + f" | {p['publisher']}" + (f" | {p['date']:%d %B %Y}" if p["date"] is not None else "") + f"\n{x}")
         if room <= 0: break
     return f"Today is {today:%d %B %Y}. The question is about {who}.\n\nPASSAGES\n\n" + "\n\n".join(rows) + "\n\nEND OF PASSAGES\n\n" + (f"The user's previous question, for context only: {before[-1][:300]}\n\n" if before else "") + f"QUESTION: {q}"
 
 
+NAMES = {"forecast": "the Forecast page", "planner": "the Profit planner", "accuracy": "the Accuracy page", "stocks": "the All stocks page", "diary": "the Diary", "events": "Events and drivers", "topic": "the app's guide"}
 CITE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
@@ -135,28 +155,37 @@ def _problem(text: str, P: list[dict], seen: str) -> str:
 
 def _source(i: int, p: dict, used: bool) -> dict:
     s = lambda d: None if d is None or pd.isna(d) else str(d.date()) if d == d.normalize() else f"{d:%Y-%m-%d %H:%M}"
-    return {"number": i, "used_in_answer": used, "type": "your file" if p["origin"] == "file" else "web", "title": p["title"], "publisher": p["publisher"], "url": p["url"] or None, "page": p.get("page"), "published": s(p["date"]), "read_at": s(p["retrieved"].floor("min")) if p["retrieved"] is not None else None,
+    return {"number": i, "used_in_answer": used, "type": {"file": "your file", "app": "app page"}.get(p["origin"], "web"), "title": p["title"], "publisher": p["publisher"], "url": p["url"] or None, "page": p.get("page"), "published": s(p["date"]), "read_at": s(p["retrieved"].floor("min")) if p["retrieved"] is not None else None,
             "symbol": p["symbol"][:-3] if p["symbol"] else None, "relevance": min(1.0, float(p["score"])), "excerpt": p["text"][:300] + ("..." if len(p["text"]) > 300 else "")}
 
 
-def ask(model: str | None, question: str, selected: str | None = None, before: list[str] = [], today=None, on_step=lambda s: None, use_files: bool = True, use_web: bool = True, think: bool = False) -> dict:
-    """Answers one question. Returns {"answer", "sources", "details"}. `before` holds the user's earlier questions only, never earlier answers."""
+ASKS_WEB = re.compile(r"\b(?:news|headlines?|results?|dividend|ceo|chairman|analysts?|revenue)\b", re.I)
+
+
+def ask(model: str | None, question: str, selected: str | None = None, before: list[str] = [], today=None, on_step=lambda s: None, use_files: bool = True, use_web: bool = True, think: bool = False, use_pages: bool = True, latest: bool = True) -> dict:
+    """Answers one question. `latest` starts forecasts from the latest price, as in the sidebar. Returns {"answer", "sources", "details"}. `before` holds the user's earlier questions only, never earlier answers."""
     began = time.monotonic(); today = pd.Timestamp(today or pd.Timestamp.today()).normalize(); q = re.sub(r"\s+", " ", question).strip()[:1000]
-    kind, tickers = scope(q, selected, before)
+    kind, tickers = scope(q, selected, before); full, wanted, named = app_pages(q, selected, before, today) if use_pages else (q, [], [])
+    if wanted: kind, tickers = "stock", named or ([] if set(wanted) <= {"stocks", "accuracy", "diary", "topic"} else [selected] if selected else [])
     def done(answer, P=(), status="answered", read=None, cited=()):
         return {"answer": answer, "sources": [_source(i, p, i in cited) for i, p in enumerate(P, 1)],
-                "details": {"status": status, "question": q, "companies": [{"symbol": t[:-3], "name": data.companies().Name[t]} for t in tickers], "written_by": model if status == "answered" else None, "asked_on": str(today.date()), "seconds": round(time.monotonic() - began, 1), "allowed_data": [x for x, y in (("your files", use_files), ("stock information from the web", use_web)) if y],
+                "details": {"status": status, "question": q, "companies": [{"symbol": t[:-3], "name": data.companies().Name[t]} for t in tickers], "written_by": model if status == "answered" else None, "asked_on": str(today.date()), "seconds": round(time.monotonic() - began, 1), "allowed_data": [x for x, y in (("your files", use_files), ("stock information from the web", use_web), ("this app's pages", use_pages)) if y], "app_pages_used": sorted({p["title"].split(" page: ")[0] for p in P if p["origin"] == "app"}),
                             "nothing_after": str(data.CUTOFF.date()) if any(files.has(t) for t in tickers) else None, **(read or {"files_searched": 0, "web_items_read": 0, "sources_unavailable": []})}}
-    if not (use_files or use_web): return done("I have nothing to read. Turn on *My files* or *Web* under *Connection*.", status="no source allowed")
+    if not (use_files or use_web or use_pages): return done("I have nothing to read. Turn on *My files*, *Web* or *App pages* under *Connection*.", status="no source allowed")
     if kind == "no": return done(ABOUT, status="out of scope")
     if kind == "forecast": return done(FORECAST, status="no access to forecasts")
     who = ", ".join(t[:-3] for t in tickers) or "the market"
-    if use_files and tickers: on_step(f"Searching your files on {who}")
-    if use_web: on_step(f"Reading stock sources on the web about {who}")
-    P, read = retrieve(q, tickers, today, use_files, use_web)
+    mine, P, read = [], [], {"files_searched": 0, "web_items_read": 0, "sources_unavailable": []}
+    if wanted:
+        on_step("Working it out with " + ", ".join(NAMES[w] for w in wanted)); mine = pages.find(full, wanted, named, selected, today, latest)
+    if not wanted or pages.ALSO.search(q) or wanted == ["events"] and re.search(r"\bwhy\b|\breasons?\b", q, re.I):
+        if use_files and tickers: on_step(f"Searching your files on {who}")
+        if use_web: on_step(f"Reading stock sources on the web about {who}")
+        P, read = retrieve(q, tickers, today, use_files, use_web)
+    P = mine + P[:6 if mine else None]
     if not P: return done(NOTHING + (f" These sources could not be read just now: {', '.join(read['sources_unavailable'])}." if read["sources_unavailable"] else ""), status="nothing found", read=read)
     if not model: return done("Qwen is not running, so these are the passages it would have used.", P, "passages only", read)
-    on_step(f"Qwen is answering from {len(P)} passages"); prompt = _prompt(q, P, tickers, today, before); msgs = [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]; until = time.monotonic() + (qwen.THINK_LIMIT if think else qwen.LIMIT)
+    on_step(f"Qwen is answering from {len(P)} passages"); prompt = _prompt(q if full == q else f"{q} (this follows on, so it means: {full})", P, tickers, today, before); msgs = [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]; until = time.monotonic() + (qwen.THINK_LIMIT if think else qwen.LIMIT)
     for last in (False, True):
         try: r = qwen._chat(model, msgs, [], lambda s: None, until, think)      # no tools, and nothing is shown before it has been checked
         except qwen.QwenError as e: return done(f"{e}. These are the passages it was given.", P, "passages only", read)

@@ -24,10 +24,10 @@ with st.container(horizontal=True, vertical_alignment="center"):
     badge = st.empty()
     with st.popover("Connection"):
         engine = st.segmented_control("Who answers", ["Stock agent", "Claude", "App data"], default="Stock agent", required=True, key="engine", persist_state="session")
-        local, model, client, think, reads = [], None, None, False, ["My files", "Web"]
+        local, model, client, think, reads = [], None, None, False, ["My files", "Web", "App pages"]
         if engine == "Stock agent":
-            st.write("Qwen answers only from the files you added and from stock pages it reads on the web. It cannot see this app's prices, accounts, forecasts or diary.")
-            reads = st.pills("It may read", ["My files", "Web"], default=["My files", "Web"], selection_mode="multi", key="agent_reads", persist_state="session", help="With Web on, the company's name and the main words of your question are sent to Google News. The company's symbol is sent to Yahoo Finance.")
+            st.write("Qwen answers only from the sources you leave on: files you added, stock pages on the web, and this app's Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers pages.")
+            reads = st.pills("It may read", ["My files", "Web", "App pages"], default=["My files", "Web", "App pages"], selection_mode="multi", key="agent_sources", persist_state="session", help="With Web on, the company's name and the main words of your question are sent to Google News. The company's symbol is sent to Yahoo Finance.")
             local = qwen_models()
             if local:
                 model = st.selectbox("Version", local, key="qwen_model", help="Larger versions answer better but more slowly.")
@@ -43,8 +43,8 @@ with st.container(horizontal=True, vertical_alignment="center"):
         else:
             st.write("Answers come from keyword rules and this app's own data, including its forecasts, without an AI model.")
     if engine == "Stock agent":
-        only = " and ".join({"My files": "your files", "Web": "stock pages on the web"}[x] for x in reads)
-        badge.badge(f"Qwen 3.5 {'is thinking longer, using only' if think else 'answers only from'} {only}" if model and reads else "Choose My files or Web under Connection" if model else "Qwen is not running, so you see the passages only", icon=":material/check:" if model and reads else ":material/info:", color="green" if model and reads else "orange")
+        only = [{"My files": "your files", "Web": "stock news and data", "App pages": "this app's pages"}[x] for x in reads]; only = " and ".join([", ".join(only[:-1]), only[-1]] if len(only) > 1 else only)
+        badge.badge(f"Qwen 3.5 {'is thinking longer, with' if think else 'uses only'} {only}" if model and reads else "Choose a source under Connection" if model else "Qwen is not running, so you see the passages only", icon=":material/check:" if model and reads else ":material/info:", color="green" if model and reads else "orange")
     elif client: badge.badge("Claude is answering, using this app's data", icon=":material/check:", color="green")
     else: badge.badge({"Claude": "No Claude access yet, so answers use this app's data"}.get(engine, "Answers by keyword from this app's data"), icon=":material/info:", color="orange")
     if msgs and st.button("Clear chat", icon=":material/delete:", type="tertiary"):
@@ -58,7 +58,7 @@ def sources(r, key, show):
         with st.expander(f"Sources and details ({used} used, {len(S)} read)" if used else f"Sources and details ({len(S)} passages)", expanded=show, icon=":material/link:"):
             st.dataframe(pd.DataFrame([{"No.": x["number"], "Used": x["used_in_answer"], "From": x["type"], "Title": x["title"], "Publisher": x["publisher"], "Published": x["published"], "Page": x["page"], "Relevance": x["relevance"], "Read at": x["read_at"], "Link": x["url"], "Text": x["excerpt"]} for x in S]), hide_index=True, key=f"src_{key}",
                          column_config={"Link": st.column_config.LinkColumn(display_text="Open"), "Used": st.column_config.CheckboxColumn(help="Cited in the answer"), "Relevance": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.2f", help="How much of the question the passage covers, from 0 to 1. It is not a measure of truth."), "Text": st.column_config.TextColumn(width="large")})
-            st.caption(f"Asked on {d['asked_on']}, took {d['seconds']} seconds. Searched {d['files_searched']} of your files and read {d['web_items_read']} web items." + (f" Nothing after {pd.Timestamp(d['nothing_after']):%d %B %Y} was used for this stock." if d["nothing_after"] else "") + (f" Could not read: {', '.join(d['sources_unavailable'])}." if d["sources_unavailable"] else ""))
+            st.caption((f"Worked out with: {', '.join(d['app_pages_used'])}. " if d.get("app_pages_used") else "") + f"Asked on {d['asked_on']}, took {d['seconds']} seconds. Searched {d['files_searched']} of your files and read {d['web_items_read']} web items." + (f" Nothing after {pd.Timestamp(d['nothing_after']):%d %B %Y} was used for this stock." if d["nothing_after"] else "") + (f" Could not read: {', '.join(d['sources_unavailable'])}." if d["sources_unavailable"] else ""))
             st.download_button("Download details", json.dumps(r, ensure_ascii=False, indent=2), "answer_details.json", "application/json", key=f"meta_{key}", icon=":material/download:", on_click="ignore")
 
 
@@ -74,13 +74,13 @@ for m in msgs:
         if s := m.get("download"):
             st.download_button(f"Download every day for {s[:-3]}", partial(record.csv, s), f"{s[:-3]}_daily_to_2026-10-30.csv", "text/csv", key=f"dl_{m['id']}", icon=":material/download:", on_click="ignore")
 
-prompt = st.chat_input("Ask about an NSE stock" if engine == "Stock agent" else "Ask about a stock or how the models work", submit_mode="disable")
+prompt = st.chat_input("Ask about a stock, a forecast or a trade" if engine == "Stock agent" else "Ask about a stock or how the models work", submit_mode="disable")
 if not msgs:
     short = t[:-3]
     sug = {f"What could {short} be worth in 6 months?": f"What could {short} be worth in 6 months?", f"What problems hit {short} in the past?": f"What problems hit {short} in the past?",
            f"Show the full history of {short}": f"Show the full history of {short}", "How do the models work?": "How do the models work?", "How accurate are you?": "How accurate are your forecasts?"}
     if engine == "Stock agent":
-        sug = {x: x for x in (f"What is the latest news on {short}?", f"How were {short}'s latest results?", f"What does {short} do?", f"What targets do analysts have for {short}?", f"Who runs {short}?")}
+        sug = {x: x for x in (f"What could {short} be worth in 6 months?", f"If I buy 100 shares of {short} and sell in 3 months, what is my profit?", f"What is the latest news on {short}?", f"What problems hit {short} in the past?", "Which stocks have the highest chance of a rise?", "How accurate are the forecasts?", "What does my diary say?") if "App pages" in reads or "news" in x}
     slot = st.empty()
     pick = slot.pills("Try asking", list(sug), key="sug")
     prompt = prompt or (sug[pick] if pick else None)
@@ -104,7 +104,7 @@ if prompt:
                 calls.append((name, args)); steps.append(s); status.markdown(f"- {s}")
             if engine == "Stock agent":
                 before = [m["content"] for m in msgs[:-1] if m["role"] == "user"][-3:]
-                got = agent.ask(model, prompt, t, before, today, lambda x: (steps.append(x), status.markdown(f"- {x}")), "My files" in reads, "Web" in reads, think)
+                got = agent.ask(model, prompt, t, before, today, lambda x: (steps.append(x), status.markdown(f"- {x}")), "My files" in reads, "Web" in reads, think, "App pages" in reads, st.session_state.get("anchor", "Latest price") == "Latest price")
                 ans = got["answer"]
                 if got["details"]["written_by"]: by = f"Qwen 3.5 ({model.split(':')[1]}{', thinking longer' if think else ''})"
             elif client:

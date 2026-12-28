@@ -22,8 +22,8 @@ def net(monkeypatch):
 ask = lambda q, t=T, **k: G.ask("qwen3.5:9b", q, t, today=NOW, **k)
 
 
-def test_the_agent_has_no_way_to_the_apps_data():
-    """Its modules may not import the prices, accounts, forecasts, events or diary, and Qwen is offered no tools."""
+def test_app_data_only_comes_through_the_pages_module():
+    """The agent may not import the prices, accounts, forecasts, events or diary itself, and Qwen is offered no tools."""
     names = lambda f: {a.name for n in ast.walk(ast.parse((ROOT / "core" / f).read_text(encoding="utf-8"))) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("core") for a in n.names}
     assert not names("qwen.py") and not names("agent.py") & {"company", "events", "diary", "planner", "models", "live", "hybrid"}
     src = (ROOT / "core/agent.py").read_text(encoding="utf-8")
@@ -45,7 +45,7 @@ def test_other_subjects_are_refused_without_reading_anything(net, q):
 
 
 @pytest.mark.parametrize("q", ["what could suzlon be worth in 6 months", "will suzlon go up", "forecast suzlon", "predict the price of TCS next week"])
-def test_it_has_no_forecasts(net, q): assert ask(q)["answer"] == G.FORECAST and not net["sent"]
+def test_no_forecasts_when_app_pages_are_off(net, q): assert ask(q, use_pages=False)["answer"] == G.FORECAST and not net["sent"]
 
 
 @pytest.mark.parametrize("q,want", [("any news on IT stocks", ("market", [])), ("which stocks hit a 52-week low", ("market", [])), ("does it export", ("stock", [T])), ("who is the ceo of infosys", ("stock", ["INFY.NS"])), ("compare TCS and Infosys profit", ("stock", ["TCS.NS", "INFY.NS"])), ("what is the target of analysts", ("stock", [T])), ("latest results", ("stock", [T]))])
@@ -74,7 +74,7 @@ def test_without_qwen_only_passages_are_given(net):
 
 
 def test_sources_can_be_switched_off(net):
-    net["replies"] = ["NOT_FOUND"] * 2; r = ask("price of suzlon", use_web=False); assert not net["asked"] and not any(s["type"] == "web" for s in r["sources"]) and r["details"]["allowed_data"] == ["your files"]
+    net["replies"] = ["NOT_FOUND"] * 2; r = ask("price of suzlon", use_web=False, use_pages=False); assert not net["asked"] and not any(s["type"] == "web" for s in r["sources"]) and r["details"]["allowed_data"] == ["your files"]
 
 
 def test_earlier_answers_are_not_sent(net):
