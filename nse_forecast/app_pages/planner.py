@@ -43,7 +43,7 @@ with st.container(horizontal=True):
     st.metric("Bad case (1 in 10)", ui.rs(e["p10"]), "or worse", delta_color="off", delta_arrow="off", border=True, height="stretch", help="One outcome in ten is worse than this.")
     st.metric("Average, 8 in 10 case", ui.rs(e["mean80"]), f"{e['mean80_pct']:+.1f}%", border=True, height="stretch", help="Average net profit or loss after charges across the middle eight in ten outcomes. The best and worst tenth are left out. Real results can still fall outside.")
     st.metric("Good case (1 in 10)", ui.rs(e["p90"]), "or better", delta_color="off", delta_arrow="off", border=True, height="stretch", help="One outcome in ten is better than this.")
-st.caption(f"In 8 of 10 simulations the result is between {ui.rs(e['p10'])} and {ui.rs(e['p90'])}. Charges of about {ui.rs(e['charges'])} are already taken off.")
+st.caption(f"In 8 of 10 simulations the result is between {ui.rs(e['p10'])} and {ui.rs(e['p90'])}. Charges of about {ui.rs(e['charges'])} are already taken off." + (" Includes the small effect of the reports added for this company." if r["added"] else ""))
 
 bs, bb = P.best_sell(X, i, qty, costs, bp), P.best_buy(X, 0, j)
 hit = P.target_hit(X, i, j, tgt, bp)

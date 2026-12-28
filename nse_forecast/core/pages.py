@@ -8,7 +8,7 @@ import json, re, time
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import data, diary, events as E, files, knowledge as K, live, planner, record, service as S
+from core import data, diary, events as E, files, knowledge as K, live, planner, record, service as S, signals
 from core.models import MODELS
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
@@ -165,7 +165,8 @@ def _forecast(q: str, t: str, today: pd.Timestamp, latest: bool) -> list[dict]:
                 h = _since(t, int(time.time() // 300)); h = h[h.index <= D_[-1]]
                 if len(h): text += f"\nReal close on {day(h.index[-1])}: {rs(h.iloc[-1])}, which was {'inside' if a['Low (10%)'] <= h.iloc[-1] <= a['High (90%)'] else 'outside'} the likely range. The models never saw it."
             except Exception: pass
-        if v := r["files"]: text += f"\nThree brokers' targets from the supplied files ({', '.join(f'{b.broker} {rs(b.target, 0)}' for b in v['now'].itertuples())}) change assumed growth from {100 * v['before']:+.1f}% to {100 * v['after']:+.1f}% a year, with {100 * v['weight']:.0f}% of the weight."
+        if v := r["files"]: text += f"\n{'Three' if len(v['now']) == 3 else len(v['now'])} brokers' targets from the supplied files ({', '.join(f'{b.broker} {rs(b.target, 0)}' for b in v['now'].itertuples())}) change assumed growth from {100 * v['before']:+.1f}% to {100 * v['after']:+.1f}% a year, with {100 * v['weight']:.0f}% of the weight."
+        if v := r["added"]: text += "\n" + signals.text(v)
         out.append(_p("Forecast", f"{t[:-3]} on {day(D_[-1])}", text + "\nIn past tests the blend did not beat assuming no change in price, so the range matters more than the single price.", t, d0))
     if re.search(r"\bwhy\b|volatil|growth|drift|jump|regime|garch|arima|heston|merton|hybrid|parameter|setting|learn|calm|swing", q, re.I): out.append(_learned(t))
     return out

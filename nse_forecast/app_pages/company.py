@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 import ui
-from core import company as C, data, files, rag, vectors
+from core import company as C, data, files, rag, signals, vectors
 
 t = st.session_state.stock
 co = data.companies().loc[t]
@@ -44,15 +44,22 @@ if ask := st.text_input("What to look for", key="c_search", placeholder="For exa
     else:
         st.write(f"Nothing about that was found in the records on {co.Name}.")
 
-st.subheader("Reports for the assistant")
+st.subheader("Your reports")
 if files.has(t):
     seen = {(p["source"], p["date"]) for p in files.passages(t) if p["file"] not in {d["id"] for d in files.documents(t)}}
     st.markdown("\n".join(f"- {s}, {pd.Timestamp(d):%d %b %Y}" for s, d in sorted(seen, key=lambda v: v[1], reverse=True)))
+said = {r["id"]: r for r in signals.reports(t)}
 for d in files.documents(t):
     with st.container(horizontal=True, vertical_alignment="center"):
         st.markdown(f"**{d['title']}**, {pd.Timestamp(d['date']):%d %b %Y}: {d['pages']:,} pages, {d['passages']:,} passages")
+        if d["id"] in said and (said[d["id"]]["target"] or said[d["id"]]["sales"] or not said[d["id"]]["on"]):
+            on = st.toggle("Use in the forecast", value=said[d["id"]]["on"], key=f"use_{d['id']}")
+            if on != said[d["id"]]["on"]: files.use_in_forecast(t, d["id"], on); st.rerun()
         if st.button("Remove", key=f"rm_{d['id']}", icon=":material/delete:", type="tertiary"):
             files.remove(t, d["id"]); vectors.ready(t); st.rerun()
+    if r := said.get(d["id"]):
+        used = ([f"a target price of {ui.rs(r['target']['price'])} (page {r['target']['page']})"] if r["target"] else []) + ([f"sales growth of {100 * r['sales']['growth']:+.1f}% to {pd.Timestamp(r['sales']['ended']):%d %b %Y} (page {r['sales']['page']})"] if r["sales"] else [])
+        st.caption(("Switched off, so it does not change the forecast." if not r["on"] else (f"In the forecast: {' and '.join(used)}. " if used else "Not in the forecast. ") + " ".join(r["notes"])).replace("$", "\\$"))
 if t in vectors.BUSY:
     st.caption(f"Adding to the vector database: {vectors.BUSY[t][0]:,} of {vectors.BUSY[t][1]:,} passages done. You can already ask about these reports, by keyword.")
 if msg := st.session_state.pop("c_msg", None):
@@ -73,4 +80,4 @@ with st.form("c_add", clear_on_submit=True):
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
-st.caption("Ask the assistant about a report's contents, a page (\"what does page 812 say\") or a summary. Reports do not change the price forecast.")
+st.caption("Ask the assistant about a report's contents, a page (\"what does page 812 say\") or a summary. A broker's target price or yearly sales growth found in a report also changes the forecast a little. The Forecast page shows by how much.")

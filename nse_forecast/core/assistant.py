@@ -4,7 +4,7 @@ import json, re
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S
+from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S, signals
 
 MODEL = "claude-opus-5-6"
 SYSTEM = """You are the assistant inside a forecasting app for stocks listed on India's National Stock Exchange.
@@ -70,7 +70,8 @@ def forecast(symbol: str, date: str) -> dict:
     r = S.run(t, date, **st)
     d = S.on_day(r, -1)
     return {"symbol": t, "start_price": _r(r["s0"]), "start_date": str(r["dates"][0].date()), "forecast_date": str(r["dates"][-1].date()),
-            **({"analysts_targets_effect": f"Adds {100 * v['shift']:.1f} points a year to assumed growth, from three brokers' targets, heavily discounted because past targets missed by {-100 * np.expm1(v['bias']):.0f}% on average."} if (v := r["files"]) else {}),
+            **({"analysts_targets_effect": f"Adds {100 * v['shift']:.1f} points a year to assumed growth, from {len(v['now'])} brokers' targets, heavily discounted because past targets missed by {-100 * np.expm1(v['bias']):.0f}% on average."} if (v := r["files"]) else {}),
+            **({"added_reports_effect": signals.text(v)} if (v := r["added"]) else {}),
             "models": {x["Model"]: {"predicted": _r(x["Predicted close"]), "low10": _r(x["Low (10%)"]), "high90": _r(x["High (90%)"]), "chance_of_rise_pct": _r(x["Chance of rise %"], 0)} for x in d.to_dict("records")}}
 
 

@@ -49,6 +49,8 @@ You can also paste a key under Connection on the Assistant page; it stays in mem
 
 PDF reports for any company can be added on the Company files page. Their text is kept in `data/files/<SYMBOL>/added.json`, outside git, and searched the same way as HDFC Bank's files. One report can have up to 2,000 pages and 400 MB. The assistant can also be asked for a given page or a summary. Scanned PDFs without text are refused.
 
+An added report also changes that company's forecast (`core/signals.py`), for the first 12 months. Two figures are read from it by rules: a broker's target price, and sales growth against the same period a year before. Targets are lowered by how far HDFC Bank's past targets missed and weighed by their uncertainty. Sales growth adds what it added in the past (`python -m build.growth_test`, `data/growth_test.json`), which is very little and did not reduce the forecast error on later dates. Nothing is used from a report that does not name the company on its first pages, a target older than six months, results older than 15 months, or a target that does not fit the share price on its day. Each report can be switched off on the Company files page, which also says what was found and on which page. The All stocks table is worked out in advance and leaves added reports out.
+
 ## Forecast diary
 
 `core/diary.py` keeps two sets apart. `data/diary_start.parquet` holds the 30 October forecasts of every modelled stock for the dates still ahead when it was locked on 24 December 2026. It is in git, so its history shows it was not changed. Forecasts viewed on the Forecast page go to `data/diary/mine.jsonl`, and scores to `data/diary/scores.jsonl`, both outside git. Prices fetched for scoring never reach the models.

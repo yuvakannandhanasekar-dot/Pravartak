@@ -5,7 +5,7 @@ from collections import Counter
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import advanced, company, data, diary, events as E, models as M, planner, service as S, files
+from core import advanced, company, data, diary, events as E, models as M, planner, service as S, files, signals
 
 NAMES = M.MODELS
 BLEND = "Average of all"
@@ -28,7 +28,7 @@ def _pct(x, k=0):
 
 def overview(t):
     return ("The app runs eight models. Seven are statistical: GBM, ABM, Heston, Merton, ARIMA, GARCH and regime switching. The eighth is a machine-learning hybrid. Each learns from past prices, then thousands of possible futures are simulated and blended, with the hybrid getting half the weight. "
-            "The predicted price is the middle of those futures, and the range holds 8 in 10 of them. They use prices and trading volumes only: no company accounts, news or analyst opinions.")
+            "The predicted price is the middle of those futures, and the range holds 8 in 10 of them. They use prices and trading volumes only: no company accounts, news or analyst opinions. The one exception is reports added on the **Company files** page, whose target prices and sales growth have a small effect.")
 
 
 def gbm(t):
@@ -280,7 +280,7 @@ def factors(t):
 
 def news_use(t):
     return ("**No. Live news and economic moves do not change the predictions.** Headlines are shown for you to read, with a possible problem type guessed from keywords. To see how news like that might matter, add a matching event on the Forecast page. "
-            "Only the latest share price feeds into a forecast automatically.")
+            "Only the latest share price feeds into a forecast automatically. Reports you add on the Company files page also have a small effect.")
 
 
 def profit(t):
@@ -360,7 +360,7 @@ def supplied_files(t):
         return "No company documents have been added to this copy of the app."
     return ("Six documents about **HDFC Bank** have been added: its Q2 FY27 results filing, reports by IDBI Capital, Anand Rathi, Motilal Oswal and ICICI Direct, and a market presentation. When you ask about the bank, the app **searches them for the best matching passages** and answers from those, with the source and page. "
             "Their dated events and quarterly results are also in its history.\n\n"
-            f"They change HDFC Bank's **forecast** only through three brokers' target prices. Past targets missed by {-100 * np.expm1(v['bias']):.0f}% on average, so today's are lowered by that much and get {100 * v['weight']:.0f}% of the weight. Assumed growth moves from {_pct(v['before'], 1)} to {_pct(v['after'], 1)} a year, for 12 months. You can switch this off on the Forecast page.\n\n"
+            f"They change HDFC Bank's **forecast** only through three brokers' target prices. (Reports you add yourself can also count, through a target price or sales growth.) Past targets missed by {-100 * np.expm1(v['bias']):.0f}% on average, so today's are lowered by that much and get {100 * v['weight']:.0f}% of the weight. Assumed growth moves from {_pct(v['before'], 1)} to {_pct(v['after'], 1)} a year, for 12 months. You can switch this off on the Forecast page.\n\n"
             "For HDFC Bank, nothing after 30 October 2026 is used, so its forecasts always start from that day's close.")
 
 
@@ -370,7 +370,7 @@ def searching(t):
             "1. **Library:** each stock's business description, accounts, people, owners, yearly prices, events and shocks are written out as short passages with their source. PDF reports you add are split into passages with page numbers.\n"
             "2. **Search:** your question is matched to the passages by word matching (BM25) with a list of synonyms. A question such as *which companies make solar panels* searches the descriptions of all companies.\n"
             "3. **Answer:** the best passages go to Claude, which answers from them. Basic mode shows the passages themselves.\n\n"
-            "It matches words, not meanings, and uses no embeddings or vector database, so different wording can miss something. **It never changes the price forecasts.**")
+            "It matches words, not meanings, and uses no embeddings or vector database, so different wording can miss something. **Searching never changes the price forecasts.** Separately, a target price or sales growth found in a report you add has a small effect on them.")
 
 
 def company_accounts(t):
@@ -378,7 +378,7 @@ def company_accounts(t):
     if not len(f): return "Company accounts have not been downloaded to this copy of the app."
     return (f"The app holds accounts for **{f.profit.notna().sum():,} companies** from Yahoo Finance: about five quarters and four years of sales, profit, debt and cash flow, plus valuation, senior people, owners and what each company does. Only results announced by 30 October 2026 are used. When no announcement date is known, the app assumes the legal deadline for publishing.\n\n"
             "Ask about any company, or compare them, for example *which IT company earns the most*. Yahoo has gaps and occasional mistakes, and it does not explain results.\n\n"
-            "You can add your own PDF reports for any company on the **Company files** page, each up to **2,000 pages**, and the assistant will search them. You can also ask it for a given page, such as *what does page 812 say*, or for a summary of a report. **None of this changes the price forecasts**, except the three brokers' targets for HDFC Bank, because yearly accounts did not make past forecasts more accurate.")
+            "You can add your own PDF reports for any company on the **Company files** page, each up to **2,000 pages**, and the assistant will search them. You can also ask it for a given page, such as *what does page 812 say*, or for a summary of a report. The accounts themselves do not change the price forecasts, because they did not make past forecasts more accurate. **A report you add does have a small effect**, if it names the company and holds a recent target price or yearly sales growth. The Forecast page shows how much, and you can switch it off.")
 
 
 def diary_answer(t):
@@ -402,11 +402,11 @@ def cautious(t):
 
 def annual_reports(t):
     q = json.loads((data.DATA / "accounts_test.json").read_text())
-    return ("**Annual reports do not change the predicted prices, because yearly results did not make past forecasts more accurate.** The app tested profit, sales growth, margins, return on equity, debt, cash flow and valuation, using only results already public on each past date:\n\n"
+    return (f"**An annual report you add changes that company's predicted price a little, through its yearly sales growth.** Faster growth than a typical company adds slightly to assumed growth for 12 months, and slower growth takes a little away: 10 points faster adds about {10 * signals.link()['sales_slope']:.1f} points a year. A broker's target price in a report also counts, heavily discounted. The effect is this small because yearly results did not make past forecasts more accurate. The app tested profit, sales growth, margins, return on equity, debt, cash flow and valuation, using only results already public on each past date:\n\n"
             "| Forecast length | Error without accounts | Error with accounts | Dates improved |\n|---|---|---|---|\n" +
             "\n".join(f"| {l} | {q[d]['error_without']:.2f}% | {q[d]['error_with']:.2f}% | {q[d]['dates_better']} of {q[d]['tests']} |" for d, l in (("63", "3 months"), ("126", "6 months"), ("252", "1 year"))) +
             "\n\nThe history is short, about three years, so this is not proof that accounts never help. It tested the yearly figures, not the wording of the reports.\n\n"
-            "The annual reports on NSE's own investor relations page are about NSE, the company that runs the exchange. They are not the reports of the companies listed on it. You can add a listed company's annual report as a PDF on the **Company files** page, and the assistant will search it.")
+            "The annual reports on NSE's own investor relations page are about NSE, the company that runs the exchange. They are not the reports of the companies listed on it. You can add a listed company's annual report as a PDF on the **Company files** page, and the assistant will search it. The Forecast page then shows what it changed.")
 
 
 # (title, answer, words and phrasings that point to it)

@@ -3,7 +3,7 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from core import data, events as E, files, live, service as S
+from core import data, events as E, files, live, service as S, signals
 
 
 @st.cache_data
@@ -43,9 +43,13 @@ def headlines(name):
 
 
 @st.cache_resource(max_entries=4, show_spinner="Running eight models")
-def run(ticker, end, price, start, scenario, strength, use_files=True):
+def _run(ticker, end, price, start, scenario, strength, use_files, reports):
     n = 4000 if (end - start).days < 400 else 2400
     return S.run(ticker, end, price, start, n, scenario, strength, use_files)
+
+
+def run(ticker, end, price, start, scenario, strength, use_files=True):
+    return _run(ticker, end, price, start, scenario, strength, use_files, signals.state(ticker))      # worked out again when a report is added, removed or switched off
 
 
 def sidebar():

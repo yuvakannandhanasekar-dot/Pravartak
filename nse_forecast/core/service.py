@@ -4,7 +4,7 @@ import re
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import data, events, files, live, planner
+from core import data, events, files, live, planner, signals
 from core.calendar import future_days
 from core.models import MODELS, blend, calibrate, simulate_all, summary, MIN_DAYS
 
@@ -40,7 +40,7 @@ def modelled() -> pd.DataFrame:
 def run(ticker: str, end, start_price: float | None = None, start_date=None, n: int = 4000,
         scenario: tuple[str, str] | None = None, strength: float = 1.0, use_files: bool = True) -> dict:
     """Simulate from the start date to `end`. Calibration always uses data up to 30 October 2026 only.
-    `use_files` adds what analysts' targets in the supplied documents imply, for a company that has any."""
+    `use_files` adds what the supplied documents and the reports the user added imply, for a company that has any."""
     p = params(ticker)
     start = pd.Timestamp(start_date or data.CUTOFF)
     fd = future_days(start, end)[:MAX_DAYS]
@@ -50,15 +50,15 @@ def run(ticker: str, end, start_price: float | None = None, start_date=None, n: 
     if scenario:
         imp = events.expected_impact(ticker, *scenario)
         extra = events.drift_path(imp, len(fd), strength)
-    view = files.view(ticker) if use_files else None
-    if view:
-        add = files.drift(ticker, len(fd)); extra = add if extra is None else extra + add
+    view = files.view(ticker, signals.targets(ticker)) if use_files and files.has(ticker) else None; added = signals.view(ticker) if use_files else None
+    if view or added:      # a 12-month target or a year's results say nothing about later days
+        add = np.where(np.arange(len(fd)) < 252, sum(v["shift"] for v in (view, added) if v) / 252, 0.0); extra = add if extra is None else extra + add
     sims = simulate_all(p, len(fd), n, s0=start_price, extra=extra)
     sims = {m: x.astype("float32") for m, x in sims.items()}
     pool = blend(sims, 5 * n)
     dates = fd.insert(0, start)
     return {"ticker": ticker, "params": p, "dates": dates, "sims": sims, "all": pool,
-            "s0": float(start_price or p.s0), "impact": imp, "files": view}
+            "s0": float(start_price or p.s0), "impact": imp, "files": view, "added": added}
 
 
 def on_day(r: dict, i: int) -> pd.DataFrame:

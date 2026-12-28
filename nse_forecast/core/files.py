@@ -101,17 +101,20 @@ def _tables(page: str) -> list[str]:
         c = [x.strip() for x in re.split(r"\s{2,}", line.strip()) if x.strip()]
         gap += bool(c)
         if gap > 4: head = []      # too far from its headings to be sure they still apply
+        if len(c) > 2 and re.fullmatch(r"\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})\s?[.)]{0,2}", c[0], re.I) and re.search(r"[A-Za-z]{2}", c[1]): c = c[1:]      # a row's own number
         if len(c) < 2: continue
         nums = [x for x in c[1:] if CELL.fullmatch(x)]; dates = [x for x in c if re.search(r"(?:19|20)\d\d|\b[1-4]Q|\bQ[1-4]|FY ?'?\d\d|\d\d[EA]\b|yoy|qoq", x, re.I)]
-        if len(dates) >= 2 and len(dates) >= len(c) - 1:
+        if len(dates) >= 2 and len(dates) >= len(c) - 1 - any(re.match(r"notes?\b|sch", x, re.I) for x in c):
             head, gap = dates, 0
         elif len(nums) >= 2 and len(nums) == len(c) - 1 and re.search(r"[A-Za-z]{2}", c[0]):
+            if len(head) == len(nums) - 1 >= 2 and re.fullmatch(r"\d{1,2}(?:\.\d{1,2})?", nums[0]): nums = nums[1:]      # the number of a note to the accounts
             out.append(f"{c[0]}: " + ("; ".join(f"{h} {v}" for h, v in zip(head, nums)) if len(head) == len(nums) else "columns not identified, " + " | ".join(nums))); gap = 0
     return out
 
 
-def read_pdf(raw: bytes) -> tuple[list[dict], int, int]:
-    """A PDF's text as passages (paragraphs in reading order, and rows of figures), its number of pages, and how many of those have no text."""
+def read_pdf(raw: bytes, text: list | None = None) -> tuple[list[dict], int, int]:
+    """A PDF's text as passages (paragraphs in reading order, and rows of figures), its number of pages, and how many of those have no text.
+    The plain text of each page is put in `text`, if a list is given."""
     if not raw.startswith(b"%PDF"): raise ValueError("That file is not a PDF.")
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "in.pdf"); open(f, "wb").write(raw)
@@ -128,6 +131,7 @@ def read_pdf(raw: bytes) -> tuple[list[dict], int, int]:
     if len(prose) > MAX_PAGES: raise ValueError(f"That PDF has {len(prose):,} pages. The limit is {MAX_PAGES:,}, so split it and add the parts one by one.")
     if sum(len(re.findall(r"[A-Za-z]{3,}", p)) for p in prose) < 40:
         raise ValueError("No readable text was found. The PDF is probably a scan made of pictures.")
+    if text is not None: text += prose
     out = []
     for n, p in enumerate(prose, 1):
         block = ""
@@ -147,14 +151,21 @@ def add(ticker: str, raw: bytes, title: str, date) -> dict:
     """Adds one report to a company. Returns how much was read, and whether the company is named in it."""
     date = pd.Timestamp(date)
     if date > data.CUTOFF: raise ValueError("Only reports dated up to 30 October 2026 can be added, so that nothing later reaches the assistant.")
-    title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; P, pages, blank = read_pdf(raw)
+    title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; first = []; P, pages, blank = read_pdf(raw, first)
     if not P: raise ValueError("No sentences or tables were found in that PDF.")
     d = _added(ticker); i = uuid.uuid4().hex[:8]
     if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
     name = [w for w in re.findall(r"[a-z]{3,}", data.companies().Name[ticker].lower()) if w not in ("limited", "ltd", "india", "the", "and", "company", "industries")]; text = " ".join(p["text"] for p in P).lower()
     info = {"id": i, "title": title, "date": str(date.date()), "pages": pages, "blank": blank, "passages": len(P), "names_company": ticker.removesuffix(".NS").lower() in text or (bool(name) and name[0] in text)}
+    from core import signals
+    info["says"] = signals.read(ticker, date, list(enumerate(first[:5], 1)), [(p["page"], l) for p in P if p["kind"] == "table" for l in p["text"].splitlines()])
     d["documents"].append(info); d["passages"] += [p | {"id": f"{i}-{k}", "file": i, "source": title, "date": info["date"], "weight": 1.0} for k, p in enumerate(P)]; _save(ticker, d); _index(ticker)      # built now, so that the first question need not wait
     return info
+
+
+def use_in_forecast(ticker: str, doc: str, on: bool) -> None:
+    """Lets one report's figures count in the forecast, or not."""
+    d = _added(ticker); _save(ticker, d | {"documents": [x | ({"forecast": bool(on)} if x["id"] == doc else {}) for x in d["documents"]]})
 
 
 def remove(ticker: str, doc: str) -> None:
@@ -398,18 +409,19 @@ def answer(question: str) -> str | None:
 
 # ---------- what the analysts' targets add to the forecast ----------
 
-@lru_cache(4)
-def view(ticker: str) -> dict | None:
+@lru_cache(8)
+def view(ticker: str, more: tuple = ()) -> dict | None:
     """Turns the current 12-month targets into a small change in assumed yearly growth.
 
     Past targets in the files are compared with the price a year later. Today's targets are lowered by the average miss, then weighed against
-    the models' own growth estimate by how uncertain each one is. All prices are from on or before 30 October 2026."""
+    the models' own growth estimate by how uncertain each one is. `more` holds targets from reports the user added (date, name, price). All prices are from on or before 30 October 2026."""
     if not has(ticker):
         return None
     from core import record, service as S
     from core.models import TAU
     T, h, p = targets(ticker), record.hist(ticker).Close.loc[:data.CUTOFF], S.params(ticker)
     now = T[(T.date > data.CUTOFF - pd.DateOffset(months=3))].sort_values("date").groupby("broker").tail(1)
+    if more: now = pd.concat([now, pd.DataFrame([{"date": pd.Timestamp(d), "broker": b, "target": x} for d, b, x in more])], ignore_index=True)
     old = T[T.date + pd.DateOffset(years=1) <= data.CUTOFF]; old = old.assign(later=[float(h.loc[:d + pd.DateOffset(years=1)].iloc[-1]) for d in old.date]); old["miss"] = np.log(old.later / old.target)
     m = old.groupby(old.date.dt.to_period("M")).miss.mean()      # targets set in the same month share one outcome, so they count once
     bias, spread = float(m.mean()), float(m.std(ddof=1)); claimed = float(np.log(now.target / p.s0).mean()); adjusted = claimed + bias

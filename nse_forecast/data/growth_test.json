@@ -1,0 +1,35 @@
+{
+ "63": {
+  "dates": 9,
+  "stocks": 1319,
+  "sales_slope": 0.01136438707589437,
+  "dates_positive": 6,
+  "profit_slope": 0.0015884173384791854,
+  "typical_growth": 0.12249801433739815,
+  "later_dates": 8,
+  "error_without": 14.530322432518005,
+  "error_with": 14.563902587484545
+ },
+ "126": {
+  "dates": 8,
+  "stocks": 1305,
+  "sales_slope": 0.015361758205028312,
+  "dates_positive": 6,
+  "profit_slope": -0.0005459913517216189,
+  "typical_growth": 0.11920809428997725,
+  "later_dates": 6,
+  "error_without": 20.10933558146159,
+  "error_with": 20.234381283858472
+ },
+ "252": {
+  "dates": 6,
+  "stocks": 1277,
+  "sales_slope": 0.01836558877840424,
+  "dates_positive": 2,
+  "profit_slope": -0.0066665418902641565,
+  "typical_growth": 0.11786221280941733,
+  "later_dates": 1,
+  "error_without": 37.23781967163086,
+  "error_with": 37.67461149023673
+ }
+}

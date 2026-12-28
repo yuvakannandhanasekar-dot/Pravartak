@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import ui
-from core import data, diary, files, service as S
+from core import data, diary, files, service as S, signals
 from core.advanced import STATES
 from core.models import LABELS, summary
 
@@ -25,8 +25,8 @@ with pick:
         u = b.selectbox("Unit", ["days", "weeks", "months", "years"], index=2)
         end = min((d0 + pd.DateOffset(**{u: int(n)})).date(), last)
     with what: sc, k = ui.scenario_picker("f")
-    view = files.view(t)
-    use = what.toggle("Include the analysts' reports", value=True, key="f_files", help="Three brokers' 12-month targets from the files you supplied. They count for little, because past targets were often wrong.") if view else True
+    view, added = files.view(t, signals.targets(t)) if files.has(t) else None, signals.view(t)
+    use = what.toggle("Include the company's reports", value=True, key="f_files", help="Brokers' 12-month targets and sales growth from the reports added on the Company files page. They count for little, because that is what past data supports.") if view or added else True
 
 try:
     r = ui.run(t, pd.Timestamp(max(end, first)), price, d0, sc, k, use)
@@ -51,7 +51,7 @@ with v:
 
 if sc is None and day.date() > ui.today():      # what-if events are not forecasts, and a past day proves nothing
     try:
-        diary.save(t, d0, price, day, A["Low (10%)"], A["Predicted close"], A["High (90%)"], A["Chance of rise %"] / 100, bool(view) and use)
+        diary.save(t, d0, price, day, A["Low (10%)"], A["Predicted close"], A["High (90%)"], A["Chance of rise %"] / 100, bool(view or added) and use)
         st.caption(":material/menu_book: Saved in the Diary, to be scored after that date.")
     except OSError:
         st.caption("This forecast could not be saved in the Diary.")
@@ -77,20 +77,25 @@ F["Date"] = F.Date.astype("datetime64[ns]")
 ui.fan(pd.concat([hist, F], ignore_index=True), extra=extra, marks=[(d0, "Forecast starts")],
        alt=f"{name}: actual closes, then a predicted range of {ui.rs(A['Low (10%)'])} to {ui.rs(A['High (90%)'])} by {day:%d %b %Y}")
 
-if view:
-    with st.expander("How the supplied files change this forecast", expanded=True):
+if view or added:
+    with st.expander("How the reports change this forecast", expanded=True):
         other = float(np.median(ui.run(t, pd.Timestamp(max(end, first)), price, d0, sc, k, not use)["all"][:, -1])); a, b = (other, A["Predicted close"]) if use else (A["Predicted close"], other)
         st.markdown(f"""
 | Predicted close, {day:%d %b %Y} | |
 |---|---|
-| Without the files | {ui.rs(a, 2)} |
-| With the files | {ui.rs(b, 2)} |
-
+| Without the reports | {ui.rs(a, 2)} |
+| With the reports | {ui.rs(b, 2)} |""")
+        if view: st.markdown(f"""
 - **What brokers say now:** targets of {', '.join(f"{ui.rs(r_.target)} ({r_.broker})" for r_ in view['now'].itertuples())}, against a close of {ui.rs(price, 2)}.
 - **How past targets did:** a year later, the price was on average {-100*np.expm1(view['bias']):.0f}% below the target, and often much further off in either direction. That is from only {view['cases']} separate months, so it is a rough guide.
 - **Result:** the targets get {100*view['weight']:.0f}% of the weight. Assumed growth goes from {100*view['before']:+.1f}% to {100*view['after']:+.1f}% a year, for the first 12 months only.
 
 This step cannot be tested properly with one company's few reports. Results, bad loans and the change of chief executive are in the records and the assistant's answers. They do not move the price directly, because there is no measured link to base it on.""")
+        if added:
+            if T_ := added["targets"]: st.markdown(f"- **Target prices:** {', '.join(ui.rs(x['target']['price']) + ' (' + x['title'] + ', page ' + str(x['target']['page']) + ')' for x in T_)}. Past targets missed by about 8% on average and often by far more, so {'this gets' if len(T_) == 1 else 'these get'} {100*added['weight']:.0f}% of the weight: **{100*added['by_target']:+.2f} points a year**.")
+            if x := added["sales"]: g = x["sales"]; st.markdown(f"- **Sales growth:** {100*g['growth']:+.1f}% in the period to {pd.Timestamp(g['ended']):%d %b %Y} ({x['title']}, page {g['page']}), against about {100*signals.link()['typical_growth']:.0f}% at a typical company: **{100*added['by_sales']:+.2f} points a year**.")
+            st.markdown(f"- **Result:** assumed growth goes from {100*added['before']:+.2f}% to {100*added['after']:+.2f}% a year, for the first 12 months only.")
+            st.caption("The effect is small on purpose. In past tests, sales growth said very little about later returns and did not make forecasts more accurate." + (" How far targets miss is measured on HDFC Bank's old reports, the only ones at hand." if added["targets"] else ""))
 
 st.subheader("By model")
 T["Model"] = T.Model.map(lambda m: LABELS.get(m, m))
