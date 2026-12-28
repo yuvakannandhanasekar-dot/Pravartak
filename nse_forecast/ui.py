@@ -96,7 +96,7 @@ def scenario_picker(key):
     return s, k / 100
 
 
-def fan(df, today_name="Predicted (median)", height=380, extra=(), alt="", marks=(), fmt="₹%,.2f", name="80% range"):
+def fan(df, today_name="Predicted (median)", height=380, extra=(), alt="", marks=(), fmt="₹%,.2f", name="80% range", axis="₹%,.0f"):
     """Median line with an 80% range. df has Date, low, mid, high and any `extra` line columns."""
     d = df.assign(width=df.high - df.low); inner = {"q25", "q75"} <= set(df)
     if inner: d["inner"] = d.q75 - d.q25
@@ -106,7 +106,7 @@ def fan(df, today_name="Predicted (median)", height=380, extra=(), alt="", marks
         mid["markLine"] = {"symbol": "none", "data": [{"xAxis": str(pd.Timestamp(x).date()), "label": {"formatter": t, "position": "insideEndTop"}} for x, t in marks]}
     opt = {"dataset": {"source": d.rename(columns={})}, "legend": {"data": [today_name, *extra], "top": 0, "bottom": "auto"}, "tooltip": {"trigger": "axis", "valueFormatter": fmt},
            "grid": {"left": 10, "right": 20, "top": 40, "bottom": 10, "containLabel": True},
-           "xAxis": {"type": "time"}, "yAxis": {"scale": True, "axisLabel": {"formatter": "₹%,.0f"}},
+           "xAxis": {"type": "time"}, "yAxis": {"scale": True, "axisLabel": {"formatter": axis}},
            "series": [mid, {**band, "name": today_name, "encode": {"x": "Date", "y": "low"}},
                       {**band, "name": today_name, "encode": {"x": "Date", "y": "width"}, "areaStyle": {"opacity": 0.16}},
                       *([{**band, "stack": "i", "name": today_name, "encode": {"x": "Date", "y": "q25"}}, {**band, "stack": "i", "name": today_name, "encode": {"x": "Date", "y": "inner"}, "areaStyle": {"opacity": 0.24}}] if inner else []),

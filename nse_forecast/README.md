@@ -66,7 +66,7 @@ An added report also changes that company's forecast (`core/signals.py`), for th
 | Page | What it does |
 |---|---|
 | Forecast | Closing price on a date or after a duration, from GBM, ABM, Heston, Merton, ARIMA, GARCH, regime switching and a machine-learning hybrid, plus a weighted blend, with an optional event |
-| Profit planner | Net profit or loss after charges for buying now or later, and the models' best days |
+| Profit planner | Net profit or loss after charges for buying now or later, a graph of it by sell day with its likely range (in ₹ or %), and the models' best days |
 | Events and drivers | Live economy moves, headlines, average drift per kind of event, past events and shocks |
 | Diary | Forecasts saved before their date, then scored against real prices |
 | Company files | A company's accounts, valuation and people, and PDF reports you add for the assistant |

@@ -47,3 +47,18 @@ def test_chat_offers_the_daily_history_as_a_download():
     a.chat_input[0].set_value("full history of infosys").run()
     assert not a.exception and "Year-end close" in a.chat_message[1].markdown[-1].value
     assert any("INFY" in b.label for b in a.get("download_button"))
+
+
+def test_profit_graph_ends_at_the_headline_figures_and_switches():
+    import numpy as np
+    from core import planner as P
+    X = np.exp(np.cumsum(np.random.default_rng(1).normal(0, .02, (3000, 60)), axis=1)) * 100; X[:, 0] = 100; c = P.Costs()
+    for i, bp in ((0, 100.0), (10, None), (0, 80.0)):
+        g, e = P.projection(X, i, 59, 50, c, bp), P.evaluate(X, i, 59, 50, c, bp)
+        assert len(g) == 60 - i and np.allclose(g.iloc[-1][["low", "mid", "high"]].astype(float), [e["p10"], e["median"], e["p90"]])
+        assert (g.low <= g.q25).all() and (g.q25 <= g.mid).all() and (g.mid <= g.q75).all() and (g.q75 <= g.high).all()
+    assert P.projection(X, 0, 59, 50, c, 100.0).high.iloc[0] < 0      # sold at once, only the charges are lost
+    a = open_page("planner")
+    for k, v in (("p_unit", "%"), ("p_view", "Each model"), ("p_unit", "₹")):
+        a.segmented_control(key=k).set_value(v).run(); assert not a.exception, [x.message for x in a.exception]
+    a.pills(key="p_models").set_value([]).run(); assert not a.exception

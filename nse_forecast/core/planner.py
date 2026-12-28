@@ -49,6 +49,13 @@ def sell_curve(paths, buy_i, qty, costs, buy_price=None) -> pd.DataFrame:
                          "p_profit": (pl > 0).mean(axis=0)})
 
 
+def projection(paths, buy_i, sell_i, qty, costs, buy_price=None) -> pd.DataFrame:
+    """Net profit or loss, after charges, if sold on each day from the buy day to the sell day. The buy day itself shows the charges alone."""
+    bp = (np.full(len(paths), buy_price) if buy_price else paths[:, buy_i])[:, None]
+    q = np.percentile(net_profit(bp, paths[:, buy_i:sell_i + 1], qty, costs), [10, 25, 50, 75, 90], axis=0)
+    return pd.DataFrame(q.T, columns=["low", "q25", "mid", "q75", "high"], index=np.arange(buy_i, sell_i + 1))
+
+
 def _smooth(x, k=5):
     return pd.Series(x).rolling(k, center=True, min_periods=1).mean().to_numpy()
 

@@ -45,6 +45,23 @@ with st.container(horizontal=True):
     st.metric("Good case (1 in 10)", ui.rs(e["p90"]), "or better", delta_color="off", delta_arrow="off", border=True, height="stretch", help="One outcome in ten is better than this.")
 st.caption(f"In 8 of 10 simulations the result is between {ui.rs(e['p10'])} and {ui.rs(e['p90'])}. Charges of about {ui.rs(e['charges'])} are already taken off." + (" Includes the small effect of the reports added for this company." if r["added"] else ""))
 
+st.subheader("Projected profit or loss")
+with st.container(horizontal=True, horizontal_alignment="distribute"):
+    shown = st.segmented_control("Show", ["Combined range", "Each model"], default="Combined range", key="p_view", required=True, label_visibility="collapsed")
+    unit = st.segmented_control("Measure in", ["₹", "%"], default="₹", key="p_unit", required=True, label_visibility="collapsed")
+pct = unit == "%"; k_ = 100 / e["invested"] if pct else 1.0
+G = P.projection(X, i, j, qty, costs, bp) * k_
+G.insert(0, "Date", D[i:j + 1].astype("datetime64[ns]")); G["Break-even"] = 0.0
+lines = ["Break-even"]
+if shown == "Each model":
+    for m in (pick := st.pills("Models to show", list(r["sims"]), selection_mode="multi", default=[m for m in ("GBM", "Regime", "Hybrid") if m in r["sims"]], key="p_models")):
+        G[m] = P.projection(r["sims"][m], i, j, qty, costs, bp).mid * k_
+    lines += pick
+say = (lambda v: f"{v * k_:+.1f}%") if pct else ui.rs
+ui.fan(G, today_name="Typical net profit", extra=lines, fmt="%+.1f%%" if pct else "₹%,.0f", axis="%+.0f%%" if pct else "₹%,.0f",
+       alt=f"Net profit or loss by sell day, from {D[i]:%d %b %Y} to {D[j]:%d %b %Y}. It ends at {say(e['median'])}, with a likely range of {say(e['p10'])} to {say(e['p90'])}")
+st.caption(f"Net result after charges if you sell on that day. The outer band is the likely range (8 in 10), from **{say(e['p10'])}** to **{say(e['p90'])}** on the last day. The inner band is the middle half of outcomes. Below the break-even line is a loss.")
+
 bs, bb = P.best_sell(X, i, qty, costs, bp), P.best_buy(X, 0, j)
 hit = P.target_hit(X, i, j, tgt, bp)
 drop = P.target_hit(X, i, j, -tgt, bp)
@@ -69,11 +86,6 @@ with v.container(border=True, height="stretch"):
 with st.container(border=True):
     st.markdown(f"**Selling at a target instead of a date.** The close reaches **+{tgt:.0f}%** ({ui.rs(e['buy_price']*(1+tgt/100), 2)}) at some point in **{100*hit['p']:.0f}%** of simulations"
                 + (f", typically around {D[hit['i']]:%d %b %Y}" if hit["i"] else "") + f". It falls **{tgt:.0f}%** below the buy price at some point in **{100*drop['p']:.0f}%**.")
-
-st.subheader("Profit or loss by the day you sell")
-cv = bs["curve"]
-ui.fan(pd.DataFrame({"Date": D[cv.i], "low": cv.p10, "mid": cv["median"], "high": cv.p90, "Break-even": 0.0}), today_name="Net profit if sold that day", extra=["Break-even"],
-       fmt="₹%,.0f", height=340, alt=f"Net profit by sell day, ending at {ui.rs(e['median'])} with a range from {ui.rs(e['p10'])} to {ui.rs(e['p90'])}")
 
 st.subheader("By model")
 T = pd.DataFrame([{"Model": m, **P.evaluate(x, i, j, qty, costs, bp)} for m, x in r["sims"].items()])
