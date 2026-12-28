@@ -4,7 +4,7 @@ import json, re
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S, signals
+from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S, signals, web
 
 MODEL = "claude-opus-5-6"
 SYSTEM = """You are the assistant inside a forecasting app for stocks listed on India's National Stock Exchange.
@@ -168,6 +168,7 @@ def news(symbol: str) -> dict:
     t = _check(symbol)
     if files.has(t):
         raise ValueError(files.STOP + " Use company_files instead.")
+    if not web.ON: raise ValueError(web.OFF)
     h = live.headlines(data.companies().Name[t], 10)
     return {"symbol": t, "headlines": [{"date": str(x.Date.date()), "headline": x.Headline, "keyword_type": x.Type if isinstance(x.Type, str) else None} for x in h.itertuples()]}
 
@@ -682,6 +683,7 @@ def offline(q: str, today: pd.Timestamp, last_ticker: str | None = None) -> tupl
         if ahead < today and re.search(r"\d+ *(shares|stocks|units|qty)|(buy|bought|sell) \d", ql):
             return "In basic mode I can only work out profit from today to a future date. For a past purchase, open the Profit planner and enter what you paid under *Charges, target and buy price*.", t
         if re.search(r"news|headline|latest", ql):
+            if not web.ON: return web.OFF + " You can ask about this stock's forecast, past problems or accounts, or add a report about it on the *Company files* page.", t
             h = news(t)["headlines"][:6]
             return f"**Recent headlines for {name}**\n\n" + ("\n".join(f"- {x['date']}: {x['headline']}" for x in h) or "None found in the past 30 days."), t
         if re.search(r"interest rate|affect|crude|oil|rupee|dollar|gold|yield|econom|macro|factor|driver|inflation", ql):

@@ -15,9 +15,9 @@ from collections import Counter
 import pandas as pd
 from core import assistant as A, data, files, pages, qwen, rag, record, vectors, web
 
-ABOUT = "I only answer questions about companies listed on the NSE, using the files you added, stock information from the web and this app's pages."
-FORECAST = "*App pages* is switched off under *Connection*, so I can't see this app's forecasts. Turn it on, or open the *Forecast* and *Profit planner* pages. I can tell you what your files and the web say, for example analysts' targets or recent news."
-NOTHING = "I found nothing about that in the sources I can read: the files you added, stock pages on the web and this app's pages."
+ABOUT = "I only answer questions about companies listed on the NSE, using the files you added on the *Company files* page and this app's own pages."
+FORECAST = "*App pages* is switched off under *Connection*, so I can't see this app's forecasts. Turn it on, or open the *Forecast* and *Profit planner* pages. I can still tell you what your files say, for example a broker's target."
+NOTHING = "I found nothing about that in the sources I can read"
 RULES = f"""You are a research agent for stocks listed on India's National Stock Exchange (NSE).
 
 You are given numbered passages from up to three places: files the user added, stock information read from the web just now, and APP PAGE passages, which this forecasting app calculated for this question. They are your only source.
@@ -215,9 +215,15 @@ def _source(i: int, p: dict, used: bool) -> dict:
 ASKS_WEB = re.compile(r"\b(?:news|headlines?|results?|dividend|ceo|chairman|analysts?|revenue)\b", re.I)
 
 
-def ask(model: str | None, question: str, selected: str | None = None, before: list[str] = [], today=None, on_step=lambda s: None, use_files: bool = True, use_web: bool = True, think: bool = False, use_pages: bool = True, latest: bool = True) -> dict:
-    """Answers one question. `latest` starts forecasts from the latest price, as in the sidebar. Returns {"answer", "sources", "details"}. `before` holds the user's earlier questions only, never earlier answers."""
-    began = time.monotonic(); today = pd.Timestamp(today or pd.Timestamp.today()).normalize(); q = re.sub(r"\s+", " ", question).strip()[:1000]
+def nothing(use_files: bool, use_web: bool, use_pages: bool) -> str:
+    """What to say when no source has the answer, and what the user can do about it."""
+    L = [x for x, y in (("the files you added", use_files), ("stock pages on the web", use_web), ("this app's pages", use_pages)) if y]
+    return f"{NOTHING}: {', '.join(L[:-1]) + ' and ' + L[-1] if len(L) > 1 else L[0]}." + (" To get an answer, add a PDF that covers it on the *Company files* page, such as an annual report or results filing." if use_files and not use_web else "") + (" Web access is off." if not use_web else "")
+
+
+def ask(model: str | None, question: str, selected: str | None = None, before: list[str] = [], today=None, on_step=lambda s: None, use_files: bool = True, use_web: bool | None = None, think: bool = False, use_pages: bool = True, latest: bool = True) -> dict:
+    """Answers one question. `latest` starts forecasts from the latest price, as in the sidebar. Returns {"answer", "sources", "details"}. `before` holds the user's earlier questions only, never earlier answers. The web is read only if `use_web`, or web.ON when that is not given."""
+    use_web = web.ON if use_web is None else use_web; began = time.monotonic(); today = pd.Timestamp(today or pd.Timestamp.today()).normalize(); q = re.sub(r"\s+", " ", question).strip()[:1000]
     kind, tickers = scope(q, selected, before); full, wanted, named = app_pages(q, selected, before, today) if use_pages else (q, [], [])
     if wanted: kind, tickers = "stock", named or ([] if set(wanted) <= {"stocks", "accuracy", "diary", "topic"} else [selected] if selected else [])
     def done(answer, P=(), status="answered", read=None, cited=()):
@@ -236,14 +242,14 @@ def ask(model: str | None, question: str, selected: str | None = None, before: l
         if use_web: on_step(f"Reading stock sources on the web about {who}")
         P, read = retrieve(q, tickers, today, use_files, use_web)
     P = mine + P[:6 if mine else None]
-    if not P: return done(NOTHING + (f" These sources could not be read just now: {', '.join(read['sources_unavailable'])}." if read["sources_unavailable"] else ""), status="nothing found", read=read)
+    if not P: return done(nothing(use_files, use_web, use_pages) + (f" These sources could not be read just now: {', '.join(read['sources_unavailable'])}." if read["sources_unavailable"] else ""), status="nothing found", read=read)
     if not model: return done("Qwen is not running, so these are the passages it would have used.", P, "passages only", read)
     on_step(f"Qwen is answering from {len(P)} passages"); prompt = _prompt(q if full == q else f"{q} (this follows on, so it means: {full})", P, tickers, today, before); msgs = [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]; until = time.monotonic() + (qwen.THINK_LIMIT if think else qwen.LIMIT)
     for last in (False, True):
         try: r = qwen._chat(model, msgs, [], lambda s: None, until, think)      # no tools, and nothing is shown before it has been checked
         except qwen.QwenError as e: return done(f"{e}. These are the passages it was given.", P, "passages only", read)
         text = r["text"].strip()
-        if "NOT_FOUND" in text: return done(NOTHING, P, "nothing found", read)
+        if "NOT_FOUND" in text: return done(nothing(use_files, use_web, use_pages), P, "nothing found", read)
         if not (why := _problem(text, P, prompt)): return done(text + ("\n\n(The answer was cut off at the length limit.)" if r["done"] == "length" else ""), P, "answered", read, set(_numbers(text)))
         msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": why}]
     return done("Qwen's answer could not be matched to the sources, so it is not shown. These are the passages it was given.", P, "passages only", read)

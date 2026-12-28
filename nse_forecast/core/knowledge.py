@@ -342,7 +342,7 @@ def trends(t):
 
 
 def assistant(t):
-    return ("I can work in three ways, chosen under *Connection* on this page. The **Stock agent** is Qwen 3.5, a free AI model that runs on your computer. It answers only from the files you added, stock pages it reads on the web, and this app's Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers pages. It shows its sources, and you can switch each one off. **Claude** is a paid online AI model that uses all of the app's data. **App data**, or basic mode, uses no AI: it matches your question to topics I know, so unusual wording can confuse me.\n\n"
+    return ("I can work in three ways, chosen under *Connection* on this page. The **Stock agent** is Qwen 3.5, a free AI model that runs on your computer. It answers only from the files you added on the Company files page and this app's Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers pages. It shows its sources, and you can switch each one off. Reading stock pages on the web is possible but switched off for now. **Claude** is a paid online AI model that uses all of the app's data. **App data**, or basic mode, uses no AI: it matches your question to topics I know, so unusual wording can confuse me.\n\n"
             "For harder questions, turn on **Think longer** under *Connection*: Qwen reasons first, which is slower but more accurate. None of the three predicts prices; the app's eight forecast models do that.")
 
 
@@ -366,7 +366,7 @@ def supplied_files(t):
 
 def searching(t):
     return ("The assistant uses **retrieval-augmented generation (RAG)** for every stock: it finds the relevant text first, then answers from it.\n\n"
-            "**The Stock agent (Qwen)** uses what the app's pages work out, the files you added and a fixed list of stock sources on the web: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. It searches your files and the web items it has read in a vector database, which finds passages by meaning, and also by keyword. An answer is shown only if its figures and source numbers match what was read. For Claude and App data it works like this:\n\n"
+            "**The Stock agent (Qwen)** uses what the app's pages work out and the files you added. Web access is switched off for now. If *Web* is selected under *Connection*, it also reads a fixed list of stock sources: Yahoo Finance, NSE announcements, Google News, The Economic Times, Mint and BusinessLine. It searches your files and the web items it has read in a vector database, which finds passages by meaning, and also by keyword. An answer is shown only if its figures and source numbers match what was read. For Claude and App data it works like this:\n\n"
             "1. **Library:** each stock's business description, accounts, people, owners, yearly prices, events and shocks are written out as short passages with their source. PDF reports you add are split into passages with page numbers.\n"
             "2. **Search:** your question is matched to the passages by word matching (BM25) with a list of synonyms. A question such as *which companies make solar panels* searches the descriptions of all companies.\n"
             "3. **Answer:** the best passages go to Claude, which answers from them. Basic mode shows the passages themselves.\n\n"

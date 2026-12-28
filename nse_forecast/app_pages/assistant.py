@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 import ui
 from functools import partial
-from core import agent, assistant as A, data, files, qwen, record, suggest, vectors
+from core import agent, assistant as A, data, files, qwen, record, suggest, vectors, web
 
 
 @st.cache_resource
@@ -31,10 +31,10 @@ with st.container(horizontal=True, vertical_alignment="center"):
     badge = st.empty()
     with st.popover("Connection"):
         engine = st.segmented_control("Who answers", ["Stock agent", "Claude", "App data"], default="Stock agent", required=True, key="engine", persist_state="session")
-        local, model, client, think, reads = [], None, None, False, ["My files", "Web", "App pages"]
+        usual = [x for x in ("My files", "Web", "App pages") if x != "Web" or web.ON]; local, model, client, think, reads = [], None, None, False, usual
         if engine == "Stock agent":
-            st.write("Qwen answers only from the sources you leave on: files you added, stock pages on the web, and this app's Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers pages.")
-            reads = st.pills("It may read", ["My files", "Web", "App pages"], default=["My files", "Web", "App pages"], selection_mode="multi", key="agent_sources", persist_state="session", help="With Web on, the company's name and the main words of your question are sent to Google News. The company's symbol is sent to Yahoo Finance.")
+            st.write("Qwen answers only from the sources selected here: files you added on the Company files page, and this app's Forecast, Profit planner, Accuracy, All stocks, Diary, and Events and drivers pages.")
+            reads = st.pills("It may read", ["My files", "Web", "App pages"], default=usual, selection_mode="multi", key="agent_sources", persist_state="session", help=("" if web.ON else "Web is off unless you select it. ") + "With Web on, the company's name and the main words of your question are sent to Google News. The company's symbol is sent to Yahoo Finance.")
             if vectors.opened() and (n := vectors.counts()):
                 st.caption(f"Vector database: {n[0]:,} passages from your files and {n[1]:,} web items, kept on this computer.")
                 if n[1] and st.button("Clear stored web items", icon=":material/delete:", type="tertiary", help="Your files stay. News that is still online is stored again when you ask about it."):
@@ -69,7 +69,7 @@ def sources(r, key, show):
         with st.expander(f"Sources and details ({used} used, {len(S)} read)" if used else f"Sources and details ({len(S)} passages)", expanded=show, icon=":material/link:"):
             st.dataframe(pd.DataFrame([{"No.": x["number"], "Used": x["used_in_answer"], "From": x["type"], "Title": x["title"], "Publisher": x["publisher"], "Published": x["published"], "Page": x["page"], "Found by": x.get("found_by"), "Relevance": x["relevance"], "Read at": x["read_at"], "Link": x["url"], "Chunk": x["chunk"]["id"], "Characters": x["chunk"]["characters"], "Chunk text": x["chunk"]["text"]} for x in S]), hide_index=True, key=f"src_{key}",
                          column_config={"Link": st.column_config.LinkColumn(display_text="Open"), "Used": st.column_config.CheckboxColumn(help="Cited in the answer"), "Relevance": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.2f", help="How closely the passage fits the question, by words or by meaning, from 0 to 1. It is not a measure of truth."), "Chunk": st.column_config.TextColumn(help="The id of the passage that was read"), "Chunk text": st.column_config.TextColumn(width="large", help="The whole passage. Double-click to read all of it.")})
-            st.caption((f"Worked out with: {', '.join(d['app_pages_used'])}. " if d.get("app_pages_used") else "") + f"Asked on {d['asked_on']}, took {d['seconds']} seconds. Searched {d['files_searched']} of your files and read {d['web_items_read']} web items." + (f" Nothing after {pd.Timestamp(d['nothing_after']):%d %B %Y} was used for this stock." if d["nothing_after"] else "") + (f" Could not read: {', '.join(d['sources_unavailable'])}." if d["sources_unavailable"] else ""))
+            st.caption((f"Worked out with: {', '.join(d['app_pages_used'])}. " if d.get("app_pages_used") else "") + f"Asked on {d['asked_on']}, took {d['seconds']} seconds. Searched {d['files_searched']} of your files" + (f" and read {d['web_items_read']} web items." if "stock information from the web" in d["allowed_data"] else ". The web was not used.") + (f" Nothing after {pd.Timestamp(d['nothing_after']):%d %B %Y} was used for this stock." if d["nothing_after"] else "") + (f" Could not read: {', '.join(d['sources_unavailable'])}." if d["sources_unavailable"] else ""))
             st.download_button("Download details", json.dumps(r, ensure_ascii=False, indent=2), "answer_details.json", "application/json", key=f"meta_{key}", icon=":material/download:", on_click="ignore")
 
 
@@ -91,7 +91,8 @@ if not msgs:
     sug = {f"What could {short} be worth in 6 months?": f"What could {short} be worth in 6 months?", f"What problems hit {short} in the past?": f"What problems hit {short} in the past?",
            f"Show the full history of {short}": f"Show the full history of {short}", "How do the models work?": "How do the models work?", "How accurate are you?": "How accurate are your forecasts?"}
     if engine == "Stock agent":
-        sug = {x: x for x in (f"What could {short} be worth in 6 months?", f"If I buy 100 shares of {short} and sell in 3 months, what is my profit?", f"What is the latest news on {short}?", f"What problems hit {short} in the past?", "Which stocks have the highest chance of a rise?", "How accurate are the forecasts?", "What does my diary say?") if "App pages" in reads or "news" in x}
+        sug = {x: x for x in (f"What could {short} be worth in 6 months?", f"If I buy 100 shares of {short} and sell in 3 months, what is my profit?", f"What is the latest news on {short}?", f"What problems hit {short} in the past?", "Which stocks have the highest chance of a rise?", "How accurate are the forecasts?", "What does my diary say?") if ("Web" if "news" in x else "App pages") in reads}
+        if "My files" in reads and files.passages(t): sug = {x.format(s=short): x.format(s=short) for x in (suggest.SUMMARY, suggest.RISKS)} | sug
     slot = st.empty()
     pick = slot.pills("Try asking", list(sug), key="sug")
     prompt = prompt or (sug[pick] if pick else None)

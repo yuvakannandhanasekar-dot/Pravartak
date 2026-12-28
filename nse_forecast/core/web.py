@@ -12,6 +12,9 @@ import pandas as pd
 from core import data
 from core.company import money, quarter_name, year_name
 
+ON = False      # whether the assistant reads the web unless told otherwise. True brings it back: Web is then selected on the Assistant page, and the other two modes read headlines again.
+OFF = "Web access is switched off for the assistant, so there are no news headlines."
+
 HOSTS = {"news.google.com": "Google News", "nsearchives.nseindia.com": "NSE", "feeds.finance.yahoo.com": "Yahoo Finance", "economictimes.indiatimes.com": "The Economic Times", "www.livemint.com": "Mint", "www.thehindubusinessline.com": "BusinessLine"}
 NSE = "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml"
 MARKET = ["https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms", "https://www.livemint.com/rss/markets", "https://www.thehindubusinessline.com/markets/stock-markets/feeder/default.rss"]
