@@ -22,7 +22,7 @@ def test_nothing_is_offered_twice():
 @pytest.mark.parametrize("reads", [["App pages"], ["Web"], ["My files"], ALL])
 def test_only_allowed_sources_are_needed(reads):
     for q in ("latest news", "what is it worth in 6 months", "my diary"):
-        L = S.after(q, "TCS", reads=reads, own_files=True); assert L and all(next(v for k, v in S.NEEDS.items() if k.format(s="TCS") == x) in reads for x in L)
+        L = S.after(q, "TCS", reads=reads, own_files=True); need = lambda k, v: v in reads or k in (S.RESULTS, S.TARGETS) and "My files" in reads; assert L and all(any(need(k, v) for k, v in S.NEEDS.items() if k.format(s="TCS") == x) for x in L)      # the user's reports also give results and targets
     assert S.after("latest news", "TCS", reads=["My files"]) == []      # no files, nothing to offer
 
 

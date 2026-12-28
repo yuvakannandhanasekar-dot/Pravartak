@@ -101,6 +101,22 @@ def unit(page: str) -> str:
     u = {SAY[(m[1] or m[2])[0].lower()] for m in UNIT.finditer(page)} | ({"thousand"} if THOUSAND.search(page) else set()); return f"₹ {u.pop()}" if len(u) == 1 else ""
 
 
+BROKERS = re.compile(r"\b(?:Axis Securities|SMIFS|Motilal Oswal|ICICI Direct|ICICI Securities|IDBI Capital|Anand Rathi|HDFC Securities|Kotak (?:Securities|Institutional Equities)|Nuvama|JM Financial|Emkay|Prabhudas Lilladher|PL Capital|Sharekhan|Geojit|Nirmal Bang|Elara|Centrum|Yes Securities|SBI Securities|Choice (?:Broking|Institutional Equities)|LKP Securities|Religare|Ventura|Systematix|Antique|Dolat|Equirus|Ambit|InCred|BOB Capital|Arihant|Way2Wealth|KR Choksey|KRChoksey|Edelweiss|Angel One|Philip ?Capital|Monarch Networth|LSEG|CLSA|Jefferies|Nomura|Goldman Sachs|Morgan Stanley|UBS|Citi Research|Macquarie|Bernstein)\b", re.I)
+
+
+@lru_cache(256)
+def _author(path: str, changed: int, doc: str) -> str | None:
+    d = _parsed(path, changed); x = next((x for x in d["documents"] if x["id"] == doc), None)
+    if not x or x["pages"] >= 60: return None      # a company's own report
+    n = Counter(m[0].lower() for p in d["passages"] if p["file"] == doc for m in BROKERS.finditer(p["text"])).most_common(2)
+    return next(m[0] for p in d["passages"] if p["file"] == doc for m in BROKERS.finditer(p["text"]) if m[0].lower() == n[0][0]) if n and n[0][1] >= 2 and (len(n) < 2 or n[0][1] >= 2 * n[1][1]) else None
+
+
+def author(ticker: str, doc: str) -> str | None:
+    """The broker that wrote an added report, if one is named in it far more often than any other."""
+    p = _dir(ticker) / "added.json"; return _author(str(p), p.stat().st_mtime_ns, doc) if p.exists() else None
+
+
 def with_unit(p: dict) -> str:
     """A table's rows, with the unit its page gives for them."""
     return p["text"] + (f"\n(Amounts of money in this table are in {p['unit']}.)" if p.get("unit") else "\n(The unit of the amounts in this table was not read.)" if "unit" in p else "")
@@ -172,9 +188,11 @@ def _describe(ticker: str, d: dict, P: list[dict], first: list[str], who: dict) 
     return d
 
 
-def _titled(title: str, name: str | None) -> str:
+def _titled(title: str, name: str | None, listed: bool = True) -> str:
     """A report's name with the company's in front, if the report's own name does not say whose it is."""
-    return title if not name or name.split()[0].lower() in title.lower() else f"{name}: {title}"[:120]
+    from core import header
+    if not name: return title
+    said, need = set(header._tokens(title.replace("_", " "))), header._short(name); return title if (need[0] in title.lower() if listed else said >= set(need)) else f"{name}: {title}"[:120]
 
 
 def add(ticker: str, raw: bytes, title: str, date, file_name: str | None = None) -> dict:
@@ -188,7 +206,7 @@ def add(ticker: str, raw: bytes, title: str, date, file_name: str | None = None)
     title = re.sub(r"\s+", " ", title).strip()[:80] or "Report"; first = []; P, pages, blank = read_pdf(raw, first)
     if (on := header.dated(first[0])) is not None and on > data.CUTOFF: raise ValueError(f"That report is dated {on.day} {on:%B %Y} on its first page. Only reports up to 30 October 2026 can be added.")
     who = header.whose(first, file_name) if file_name is not None else {"symbol": None, "name": None, "listed": False}; by = "header" if who["symbol"] else "choice"; ticker = who["symbol"] or ticker
-    if who["symbol"]: title = _titled(title, who["name"])
+    if who["symbol"]: title = _titled(title, who["name"], who["listed"])
     if not P: raise ValueError("No sentences or tables were found in that PDF.")
     d = _added(ticker); i = uuid.uuid4().hex[:8]
     if any(x["title"].lower() == title.lower() and x["date"] == str(date.date()) for x in d["documents"]): raise ValueError("A report with that name and date has already been added.")
@@ -202,7 +220,7 @@ def move(ticker: str, doc: str, to: str, about: str | None = None, date=None) ->
     if to not in data.companies().index: raise ValueError("That company is not on the NSE list.")
     a, b = _added(ticker), _added(to); d = next(x for x in a["documents"] if x["id"] == doc); P = [p for p in a["passages"] if p["file"] == doc]
     if to == ticker or any(x["id"] == doc for x in b["documents"]): raise ValueError("The report is already there.")
-    d = d | {"date": str(pd.Timestamp(date or d["date"]).date()), "title": _titled(d["title"], about)}; P = [p | {"source": d["title"], "date": d["date"]} for p in P]; first = defaultdict(str)
+    d = d | {"date": str(pd.Timestamp(date or d["date"]).date()), "title": _titled(d["title"], about, False)}; P = [p | {"source": d["title"], "date": d["date"]} for p in P]; first = defaultdict(str)
     for p in P: first[p["page"]] += p["text"] + "\n"
     d = _describe(to, d, P, [first[n] for n in range(1, 6)], {"symbol": to, "name": about, "listed": about is None}); b["documents"].append(d); b["passages"] += P
     _save(to, b); remove(ticker, doc); _index(to)      # saved in its new place before it is taken from the old one
@@ -308,7 +326,7 @@ CITED = re.compile(r"(?:\b(?:according to|as per|based on|stated in|in|from|per|
 
 def _cited(question: str, ticker: str) -> tuple[dict | None, str]:
     """The added report a question names as its source, and the question without that name, which would otherwise match every page heading."""
-    m, own = CITED.search(question), set(words(data.companies().Name[ticker])); named = [d for d in documents(ticker) if _named_in(question, d) - own]
+    m, own = CITED.search(question), _own_words(ticker); named = [d for d in documents(ticker) if _named_in(question, d) - own]
     if not (m or named) or not (d := _which(question, ticker)) or not (named or d["pages"] >= 60): return None, question
     rest = CITED.sub(" ", question)
     if named: rest = re.sub(re.escape(d["title"]), " ", rest, flags=re.I)
@@ -324,6 +342,11 @@ def _beside(text: str, q: list[str]) -> bool:
     """Does an amount stand right next to all the words asked about, as in "Profit after tax: ₹74,671.30 crore"?"""
     q = {w for w in q if w != "total" and not DATE.fullmatch(w)}
     return bool(q) and any(q <= set(words(text[max(0, m.start() - 32):m.end() + 22])) for m in AMOUNT.finditer(text))
+
+
+def _own_words(ticker: str) -> set:
+    """The words of a company's name, and its symbol: a report called "ICICIBANK-IN" is not asked for by name whenever the stock is."""
+    return set(words(data.companies().Name[ticker])) | set(words(ticker[:-3].lower()))
 
 
 def _named_in(question: str, d: dict) -> set:
@@ -346,8 +369,8 @@ def search(question: str, k: int = 5, ticker: str = TICKER, skip=()) -> list[dic
     who = [f for w, f in WHO.items() if w in q]; q = [w for w in q if w not in WHO] or q      # a broker's name says where to look, not what for
     if k >= 4 and len(P) > 1500 and not has(ticker): k += 2      # a long report has more places to look
     apart = {d["id"] for d in documents(ticker) if d["id"] in _others(ticker) and not _named_in(question, d)}      # about someone else, and not asked for by name
-    kin = {d["id"] for d in documents(ticker) if d.get("about") and not (_named_in(question, d) - set(words(data.companies().Name[ticker])))}      # about another company of the group
-    ours = len(P) - len(_held(ticker)["passages"]); asks = [w for w in q if w not in set(words(data.companies().Name[ticker]))]
+    kin = {d["id"] for d in documents(ticker) if d.get("about") and not (_named_in(question, d) - _own_words(ticker))}      # about another company of the group
+    ours = len(P) - len(_held(ticker)["passages"]); asks = [w for w in q if w not in _own_words(ticker)]
     old = bool(re.search(r"\b2025\b|\bfy25\b|q1 ?-?fy ?26", question, re.I)); out = []
     for i, p in enumerate(P):
         if p["file"] in skip: continue
@@ -358,7 +381,7 @@ def search(question: str, k: int = 5, ticker: str = TICKER, skip=()) -> list[dic
     a, b = [x for x in out if x[1] < own], [x for x in out if x[1] >= own]
     one = {source["id"]} if source else set()
     if source and source.get("about"):      # "ICICI Securities' revenue" names a company, not one of its reports, unless the report's own words are used too
-        kinds = [d for d in documents(ticker) if d.get("about") == source["about"]]; plain = set(words(source["about"])) | set(words(data.companies().Name[ticker]))
+        kinds = [d for d in documents(ticker) if d.get("about") == source["about"]]; plain = set(words(source["about"])) | _own_words(ticker)
         if not _named_in(asked, source) - plain: one = {d["id"] for d in kinds}
     if source and (c := [x for x in out if P[x[1]]["file"] in one]):
         if FIGURES.search(question): c = sorted(((s * (1.8 if P[i]["kind"] == "text" and _beside(P[i]["text"], q) else 1), i) for s, i in c), key=lambda x: (-x[0], x[1]))
@@ -393,7 +416,7 @@ KEY = "revenue profit growth margin outlook strategy risk demand order dividend 
 
 def _which(question: str, ticker: str) -> dict | None:
     """The added report a question means: the one whose name it uses, or else the newest."""
-    d = documents(ticker); own = set(words(data.companies().Name[ticker])); q = set(words(question)) - own; hit = [len(q & (set(words(x["title"])) - own - {"report"})) for x in d]
+    d = documents(ticker); own = _own_words(ticker); q = set(words(question)) - own; hit = [len(q & (set(words(x["title"])) - own - {"report"})) for x in d]
     if re.search(r"\b(?:annual|integrated)\b", question, re.I) and not any(_named_in(question, x) - own for x in d):      # "the annual report": the longest one that is about this company
         if a := [x for x in d if x["id"] not in _others(ticker) and x["pages"] >= 60]: return max(a, key=lambda x: (not x.get("about"), x["date"][:4], x["pages"]))
     if not d or (has(ticker) and not max(hit)): return None      # HDFC Bank also has its supplied files, so the report must be named
@@ -403,7 +426,7 @@ def _which(question: str, ticker: str) -> dict | None:
 def direct(question: str, ticker: str | None) -> dict | None:
     """The text of the pages asked for, or passages from the whole length of a report for a summary. None if the question asks for neither."""
     if not ticker or APP.search(question) or re.search(r"trend report", question, re.I): return None
-    m = PAGE.search(question); s = not m and (SUMMARY.search(question) or re.search(r"\b(?:summar\w+|overview|gist|key points|main points|highlights|takeaways)\b", question, re.I) and any(_named_in(question, d) - set(words(data.companies().Name[ticker])) for d in documents(ticker)))
+    m = PAGE.search(question); s = not m and (SUMMARY.search(question) or re.search(r"\b(?:summar\w+|overview|gist|key points|main points|highlights|takeaways)\b", question, re.I) and any(_named_in(question, d) - _own_words(ticker) for d in documents(ticker)))
     if not (m or s) or not (d := _which(question, ticker)): return None
     P = [p for p in passages(ticker) if p["file"] == d["id"]]; base = {"company": data.companies().Name[ticker], "report": f"{d['title']}, {pd.Timestamp(d['date']):%d %B %Y}, {d['pages']:,} pages"}
     if m:
@@ -427,7 +450,7 @@ def direct(question: str, ticker: str | None) -> dict | None:
 def covers(question: str, ticker: str | None) -> bool:
     """Do the reports added for a company plainly deal with this question? Then they are searched even if it names no financial topic."""
     if not ticker or not documents(ticker) or APP.search(question) or PRICE.search(question): return False
-    q = set(words(question)) - set(words(data.companies().Name[ticker])) - {ticker.removesuffix(".NS").lower()}
+    q = set(words(question)) - _own_words(ticker) - {ticker.removesuffix(".NS").lower()}
     return len(q) > 1 and any(len(q & set(words(p["text"]))) >= max(2, .6 * len(q)) for p in search(question, 3, ticker))
 
 

@@ -32,6 +32,9 @@ def after(question: str, symbol: str, asked: list[str] = (), reads: list[str] | 
     """Up to `most` questions that follow on from the last one. `reads` holds the sources the Stock agent may use, or is None for the other modes. Nothing already asked is offered again."""
     first = dict((n, L) for n, _, L in TOPICS)[topic(question)]; rest = [x for x in NEEDS if x not in first]
     if reads is None: ok = lambda x: x in BASIC; rest += [HISTORY]
-    else: ok = lambda x: NEEDS[x] in reads and (NEEDS[x] != "My files" or own_files)
+    else:
+        mine = own_files and "My files" in reads; ok = lambda x: mine if NEEDS[x] == "My files" or x in (RESULTS, TARGETS) and mine else NEEDS[x] in reads
+        if mine: L = [x for x in (*first, SUMMARY, RISKS, RESULTS, TARGETS) if x in (SUMMARY, RISKS, RESULTS, TARGETS)]; first = list(dict.fromkeys(L))[:2] + first      # questions the user's own files answer come first
+        first = list(dict.fromkeys(first)); rest = [x for x in rest if x not in first]
     key = lambda s: re.sub(r"\W+", " ", s.lower()).strip(); done = {key(a) for a in [*asked, question]}
     return [y for x in first + rest if ok(x) and key(y := x.format(s=symbol)) not in done][:most]

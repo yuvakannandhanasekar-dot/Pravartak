@@ -104,3 +104,34 @@ def test_a_subsidiarys_figures_are_not_the_parents(folder):
 def test_the_row_with_the_name_asked_about_comes_first(folder):
     files.add("ICEMAKE.NS", pdf(PAGE + ["Total net income         11.2        13.9", "Total income             81.2        93.9"]), "Results", "2026-10-15")
     p = next(p for p in files.passages("ICEMAKE.NS") if p["kind"] == "table"); assert files._row_named(p, files.words("total income in fy26")) and not files._row_named(p, files.words("total rooms"))
+
+
+def test_files_are_read_beside_the_apps_own_pages(folder, monkeypatch):
+    """A question that an app page answers used to skip the user's files altogether."""
+    files.add("TCS.NS", pdf(["ICICI Bank Limited", NOTE, NOTE, "The regulator imposed a penalty of 98 lakh rupees for card issuance problems, and fraud risks remain.", "Target price: Rs. 1,672 with a buy rating from SMIFS.", "Source: Company, SMIFS Research"]), "Update", "2026-10-01", "x.pdf"); t = "ICICIBANK.NS"
+    for q, want in (("What problems hit ICICIBANK in the past?", "penalty"), ("What could ICICIBANK be worth in 6 months?", "1,672"), ("If I buy 100 shares of ICICIBANK and sell in 3 months, what is my profit?", "1,672")):
+        r = agent.ask(None, q, t, today="2026-12-28"); d = r["details"]; mine = [s for s in r["sources"] if s["type"] == "your file"]
+        assert d["files_searched"] == 1 and d["app_pages_used"] and any(want in s["chunk"]["text"] for s in mine) and mine[0]["publisher"] == "Your file, written by SMIFS", q
+    assert agent.ask(None, "What could ICICIBANK be worth in 6 months?", t, today="2026-12-28", use_files=False)["details"]["files_searched"] == 0
+
+
+def test_the_uploaded_report_is_found_from_any_stock(folder, monkeypatch):
+    files.add("TCS.NS", pdf(["ICICI Bank Limited", NOTE, NOTE, "The order book reached 777 crore rupees."]), "Update", "2026-10-01", "x.pdf")
+    for q in ("what does the uploaded file say about the order book", "summarise the report I added"):
+        d = agent.ask(None, q, "INFY.NS", today="2026-12-28")["details"]; assert [c["symbol"] for c in d["companies"]] == ["ICICIBANK"] and d["files_searched"] == 1, q
+
+
+def test_a_title_names_the_unlisted_company():
+    f = files._titled; assert f("ICICI anual reports", "ICICI Securities Limited", False) == "ICICI Securities Limited: ICICI anual reports" and f("ICICI_Securities AR", "ICICI Securities Limited", False) == "ICICI_Securities AR" and f("icici reports", "ICICI Bank Limited") == "icici reports"
+
+
+def test_suggestions_start_with_what_the_files_answer():
+    from core import suggest as G
+    a = G.after("What problems hit ICICIBANK in the past?", "ICICIBANK", [], ["My files", "App pages"], True); assert any("report" in x or "risks" in x for x in a[:2]) and len(a) == len(set(a)) == 4
+
+
+def test_a_symbol_in_a_file_name_does_not_hide_the_other_reports(folder):
+    """Every question that said "ICICIBANK" was answered from the one file with that in its name."""
+    files.add("TCS.NS", pdf(["ICICI Bank Limited", NOTE, NOTE, "Analysts and their targets are shown in a chart."]), "StockReportsPlus_ICICIBANK-IN", "2026-10-02", "a.pdf")
+    files.add("TCS.NS", pdf(["ICICI Bank Limited", NOTE, NOTE, "Target price: Rs. 1,672 with a buy rating."]), "Q1 update", "2026-10-01", "b.pdf"); t = "ICICIBANK.NS"; q = "What are analysts' targets for ICICIBANK?"
+    assert files._cited(q, t)[0] is None and "1,672" in agent._file_passages(q, t, agent._subject(q, t), 5)[0]["text"]
