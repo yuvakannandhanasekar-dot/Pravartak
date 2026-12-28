@@ -85,7 +85,7 @@ def _blend(a: list[dict], b: list[dict], trust: float = 1.0) -> list[dict]:
 
 def _file_passages(q: str, t: str, w: list[str], k: int) -> list[dict]:
     """The user's own files: PDFs added for the company, HDFC Bank's supplied files, and the line about the stock in the 2026 trend report."""
-    make = lambda p, s: {"origin": "file", "kind": "file", "title": p["source"], "text": p["text"], "publisher": "Your file", "url": "", "page": p["page"], "date": pd.Timestamp(p["date"]), "retrieved": None, "score": s, "symbol": t}
+    make = lambda p, s: {"chunk_id": f"{t[:-3]}-{p['id']}" if "id" in p else None, "origin": "file", "kind": "file", "title": p["source"], "text": p["text"], "publisher": "Your file", "url": "", "page": p["page"], "date": pd.Timestamp(p["date"]), "retrieved": None, "score": s, "symbol": t}
     if d := files.direct(q, t): return [make(p, 1.0) for p in d["passages"]] or [make({"source": d["report"].rsplit(", ", 2)[0], "text": d["note"].replace(" Say so.", ""), "page": None, "date": data.CUTOFF}, 1.0)]
     near = []; other = {d["id"] for d in files.documents(t) if d["id"] in files._others(t) and not files._named_in(q, d)}      # reports about someone else
     if files.passages(t) and vectors.ready(t):
@@ -209,7 +209,7 @@ def _problem(text: str, P: list[dict], seen: str) -> str:
 def _source(i: int, p: dict, used: bool) -> dict:
     s = lambda d: None if d is None or pd.isna(d) else str(d.date()) if d == d.normalize() else f"{d:%Y-%m-%d %H:%M}"
     return {"number": i, "used_in_answer": used, "type": {"file": "your file", "app": "app page"}.get(p["origin"], "web"), "title": p["title"], "publisher": p["publisher"], "url": p["url"] or None, "page": p.get("page"), "published": s(p["date"]), "read_at": s(p["retrieved"].floor("min")) if p["retrieved"] is not None else None,
-            "symbol": p["symbol"][:-3] if p["symbol"] else None, "found_by": p.get("how") or ("calculated" if p["origin"] == "app" else "keyword"), "relevance": min(1.0, float(p["score"])), "excerpt": p["text"][:300] + ("..." if len(p["text"]) > 300 else "")}
+            "symbol": p["symbol"][:-3] if p["symbol"] else None, "found_by": p.get("how") or ("calculated" if p["origin"] == "app" else "keyword"), "relevance": min(1.0, float(p["score"])), "chunk": {"id": p.get("chunk_id") or vectors._id(p["symbol"], p["kind"], p["title"], p["date"])[:12], "text": p["text"], "characters": len(p["text"])}}
 
 
 ASKS_WEB = re.compile(r"\b(?:news|headlines?|results?|dividend|ceo|chairman|analysts?|revenue)\b", re.I)

@@ -11,6 +11,7 @@ Setup:   pip install chromadb requests beautifulsoup4 lxml
 
 Use:     python rag.py add report.pdf notes.docx https://example.com/article
          python rag.py ask "What does the report say about revenue?"
+         python rag.py ask "..." --json      the answer with all metadata, including each chunk's text
          python rag.py list
          python rag.py remove report.pdf
 """
@@ -20,12 +21,14 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import zipfile
 from functools import lru_cache
 from pathlib import Path
@@ -334,7 +337,7 @@ def _store(parts: Parts, name: str, kind: str, address: str) -> dict:
         raise RagError("No readable text was found. A PDF may be a scan, and a web page may need a browser to show its text.")
     col = collection()
     key = hashlib.sha256(address.encode()).hexdigest()[:12]
-    version = hashlib.sha256(repr((parts, CHUNK_TOKENS, OVERLAP_TOKENS, EMBED_MODEL, "title")).encode()).hexdigest()[:8]
+    version = hashlib.sha256(repr((parts, CHUNK_TOKENS, OVERLAP_TOKENS, EMBED_MODEL, "title, chunk data")).encode()).hexdigest()[:8]
     ids = [f"{key}-{version}-{i:05d}" for i in range(len(chunks))]
     old = set(col.get(where={"address": address}, include=[])["ids"])
     if old == set(ids):
@@ -345,7 +348,9 @@ def _store(parts: Parts, name: str, kind: str, address: str) -> dict:
     vectors = embed([f"{title} | {c['page_or_section']}\n{c['text']}" for c in chunks])
     for i in range(0, len(ids), 500):
         col.upsert(ids=ids[i:i + 500], embeddings=vectors[i:i + 500], documents=[c["text"] for c in chunks[i:i + 500]],
-                   metadatas=[{"source_name": name, "source_type": kind, "page_or_section": c["page_or_section"], "chunk_id": x, "address": address} for x, c in zip(ids[i:i + 500], chunks[i:i + 500])])
+                   metadatas=[{"source_name": name, "source_type": kind, "page_or_section": c["page_or_section"], "chunk_id": x, "address": address,
+                              "chunk_text": c["text"], "chunk_number": n, "total_chunks": len(chunks), "token_count": count_tokens(c["text"]), "char_count": len(c["text"])}
+                             for n, (x, c) in enumerate(zip(ids[i:i + 500], chunks[i:i + 500]), i + 1)])
     _delete(old - set(ids))
     return {"source": name, "chunks": len(chunks), "status": "replaced" if old else "added"}
 
@@ -472,6 +477,7 @@ def main() -> int:
     q = sub.add_parser("ask", help="ask a question")
     q.add_argument("question")
     q.add_argument("-k", type=int, default=TOP_K, help=f"how many chunks to read (default {TOP_K})")
+    q.add_argument("--json", action="store_true", help="print the answer with all metadata, including each chunk's full text")
     q.add_argument("--only", choices=["file", "web"], help="search only files or only web pages")
     sub.add_parser("list", help="show what is stored")
     d = sub.add_parser("remove", help="remove a source from the database")
@@ -486,9 +492,14 @@ def main() -> int:
             return int(any(r["status"] == "failed" for r in res))
         if x.do == "ask":
             r = generate_answer(x.question, max(1, x.k), x.only)
+            if x.json:
+                print(json.dumps(r, ensure_ascii=False, indent=2))
+                return 0
             print(r["answer"], "\n\nChunks used:" if r["sources"] else "")
             for c in r["sources"]:
-                print(f"  {'*' if c['cited'] else ' '} {c['similarity']:.2f}  {c['source_name']}, {c['page_or_section']}  ({c['source_type']}, {c['chunk_id']})")
+                print(f"  {'*' if c['cited'] else ' '} {c['similarity']:.2f}  {c['source_name']}, {c['page_or_section']}  ({c['source_type']})")
+                print(f"         chunk {c['chunk_number']} of {c['total_chunks']}, about {c['token_count']} tokens, {c['char_count']:,} characters, id {c['chunk_id']}")
+                print(f"         {textwrap.shorten(c['text'], 200, placeholder=' ...')}")
             if r["unmatched_citations"]:
                 print("Warning: these citations match no stored source:", "; ".join(r["unmatched_citations"]))
         elif x.do == "list":

@@ -36,6 +36,7 @@ def test_an_answer_comes_with_its_sources(net):
     msgs, tools = net["sent"][0]; assert tools == [] and len(msgs) == 2 and "300 MW" in msgs[1]["content"]
     assert r["details"]["status"] == "answered" and r["sources"][0]["used_in_answer"] and r["details"]["companies"][0]["symbol"] == "SUZLON"
     s = next(x for x in r["sources"] if "300 MW" in x["title"]); assert s["type"] == "web" and s["publisher"] == "The Economic Times" and s["url"].startswith("https://") and s["published"] == "2026-12-22" and s["read_at"] and 0 < s["relevance"] <= 1
+    assert s["chunk"]["text"] in msgs[1]["content"] and s["chunk"]["characters"] == len(s["chunk"]["text"]) and s["chunk"]["id"]
     json.dumps(r)
 
 

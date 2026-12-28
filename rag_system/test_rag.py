@@ -105,3 +105,10 @@ def test_pdf_tables_keep_labels_beside_figures(monkeypatch):
     monkeypatch.setattr(rag.shutil, "which", lambda n: "pdftotext"); monkeypatch.setattr(rag.subprocess, "run", run)
     for poppler in (False, True): (where, t), = rag._pdf(b"%PDF"); assert where == "Page 1" and "Loss | (20.5) | 10" in t and "weak this year" in t
     assert "-layout" in calls      # the other version of the program has no -table
+
+
+def test_metadata_holds_the_chunk_itself(tmp_path):
+    f = tmp_path / "n.txt"; f.write_text("\n\n".join(f"Turbine number {i} was delivered to the warehouse in Pune on time." for i in range(120))); n = rag.ingest_files([f])[0]["chunks"]
+    g = rag.collection().get(include=["metadatas", "documents"]); assert n > 1 and sorted(m["chunk_number"] for m in g["metadatas"]) == list(range(1, n + 1))
+    for m, d in zip(g["metadatas"], g["documents"]): assert m["chunk_text"] == d and m["total_chunks"] == n and m["char_count"] == len(d) and m["token_count"] == rag.count_tokens(d)
+    assert rag.retrieve_context("turbine")[0]["chunk_text"]
