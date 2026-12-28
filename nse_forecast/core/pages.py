@@ -236,7 +236,7 @@ def _planner(q: str, t: str, today: pd.Timestamp, latest: bool) -> list[dict]:
     text = f"""{qty:,} shares of {_name(t)}, {bought}, sold on {day(D[j])}.{' Assumed: ' + '; '.join(note) + '.' if note else ''}{f' What-if: includes the average past move after {E.label(*sc).lower()} at {100 * k:.0f}% strength.' if sc else ''}
 Money paid for the shares: {rs(e['invested'], 0)}. Charges for buying and selling, about {rs(e['charges'])} in total with brokerage of {c.brokerage_pct:g}% and securities transaction tax of {c.stt_pct:g}% on each side, are already taken off below. Capital gains tax is not.
 Typical result (the middle outcome): {result(e['median'])}, {share(e['median'])}.
-Average across the middle 8 in 10 outcomes: {result(e['mean80'])}, {share(e['mean80'])}.
+Average across the middle 8 in 10 outcomes: {result(e['mean80'])}, {share(e['mean80'])}. This average is a separate figure, not the typical result.
 Bad case (1 in 10 is worse): {result(e['p10'])}, {share(e['p10'])}.
 Good case (1 in 10 is better): {result(e['p90'])}, {share(e['p90'])}.
 Chance of any profit: {100 * e['p_profit']:.0f}%. Predicted sell price: {rs(e['sell_price'])}.

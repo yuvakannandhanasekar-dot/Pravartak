@@ -27,6 +27,8 @@ The Assistant page has three modes, chosen under Connection.
 
 `core/vectors.py` is the vector database. `qwen3-embedding:0.6b`, a small model in Ollama, turns every passage of the user's files and every web item the agent reads into 1,024 numbers, and ChromaDB keeps them in `data/vectors` (outside git) with their company, title, page, date, publisher, link and kind. A question is turned into numbers too, and the closest passages are combined with the keyword matches (reciprocal rank fusion). Nothing is trained. New PDFs are added in the background, about 23 passages a second on this computer's graphics card, and removed PDFs are taken out. Older stored news can be used in later answers; stored figures such as prices are used only if Yahoo Finance cannot be read. `python -m core.vectors` adds every file at once. Without the embedding model, the agent uses keyword search alone.
 
+After every answer the page offers up to four questions to ask next (`core/suggest.py`). They are chosen by rules from the last question, the stock and the sources switched on, not by the AI model, and none that was already asked is offered again.
+
 **Claude** and **App data** use the app's own data and forecasts. App data has no AI: it matches questions to the topics in `core/knowledge.py`, and says so when it has no answer. For Claude, sign in before starting the app:
 
 ```

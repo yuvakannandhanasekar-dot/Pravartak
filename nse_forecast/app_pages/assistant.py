@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 import ui
 from functools import partial
-from core import agent, assistant as A, data, qwen, record, vectors
+from core import agent, assistant as A, data, files, qwen, record, suggest, vectors
 
 
 @st.cache_resource
@@ -96,6 +96,12 @@ if not msgs:
     pick = slot.pills("Try asking", list(sug), key="sug")
     prompt = prompt or (sug[pick] if pick else None)
     if prompt: slot.empty()
+elif msgs[-1]["role"] == "assistant":
+    asked, about = [m["content"] for m in msgs if m["role"] == "user"], msgs[-1].get("about") or t
+    if more := suggest.after(asked[-1], about[:-3], asked, reads if engine == "Stock agent" else None, bool(files.passages(about))):
+        slot = st.empty()
+        prompt = prompt or slot.pills("You could ask next", more, key=f"next_{msgs[-1]['id']}")
+        if prompt: slot.empty()
 
 if prompt:
     msgs.append({"id": uuid.uuid4().hex, "role": "user", "content": prompt})
@@ -136,5 +142,5 @@ if prompt:
                 if note: ans = f"*{note}*\n\n{ans}"
             status.update(label="Done", state="complete")
         live.markdown(ans.replace("$", "\\$"))
-    msgs.append({"id": uuid.uuid4().hex, "role": "assistant", "content": ans, "steps": steps, "by": by, "agent": got, "download": None if got else A.download_ticker(ans, used, calls)})
+    msgs.append({"id": uuid.uuid4().hex, "role": "assistant", "content": ans, "steps": steps, "by": by, "agent": got, "about": f"{got['details']['companies'][0]['symbol']}.NS" if got and got["details"]["companies"] else used, "download": None if got else A.download_ticker(ans, used, calls)})
     st.rerun()
