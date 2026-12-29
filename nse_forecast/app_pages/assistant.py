@@ -87,11 +87,14 @@ def logged(L, key):
     say = lambda s, i, text: text.format(x["value"], x["unit"]) if (x := v.get((s, i))) else None
     st.caption(" · ".join(x for x in (say("Summary", "Time taken", "{} {}"), say("Summary", "RAG pipeline used", "RAG pipeline: {}"), say("Summary", "Passages cited in the answer", "{} passages cited"), say("Language model", "Tokens written in all replies", "{} tokens written"),
                                       say("Memory", "App memory after", "app memory {} {}"), say("Memory", "Graphics memory in use, highest seen", "graphics memory {} {}"), say("Hardware", "Graphics card for the AI models", "{}") or say("Hardware", "Processor", "{}")) if x))
+    one, many = f"answer_{L['rows'][0]['stock'].replace(', ', '_') or 'general'}_{L['rows'][0]['answer_id']}.csv", "assistant_log.csv"
+    with st.container(horizontal=True):
+        st.download_button("Download this answer (CSV)", partial(qalog.to_csv, L["rows"]), one, "text/csv", key=f"one_{key}", icon=":material/download:", type="primary", on_click="ignore", help=f"{one}: {len(L['rows'])} rows with the question, the answer and everything recorded about it.")
+        st.download_button("All answers (CSV)", qalog.download, many, "text/csv", key=f"all_{key}", icon=":material/download:", on_click="ignore", help=f"{many}: every question asked so far.")
     with st.expander(f"Full record ({len(L['rows'])} rows)", icon=":material/table_view:"):
         if not L["saved"]: st.warning("These rows are not in the log file yet, because another program such as Excel has it open. Close it there. They are added with your next question.")
         names = list(dict.fromkeys(r["section"] for r in L["rows"])); pick = st.selectbox("Section", ["Everything", *names], index=1, key=f"sec_{key}")
         st.dataframe(pd.DataFrame([{"Section": r["section"], "No.": r["number"], "Detail": r["item"], "Value": r["value"], "Unit": r["unit"]} for r in L["rows"] if pick in ("Everything", r["section"])]), hide_index=True, key=f"log_{key}", column_config={"Section": st.column_config.Column() if pick == "Everything" else None, "Value": st.column_config.TextColumn(width="large", help="Double-click to read all of it."), "No.": st.column_config.TextColumn(width="small")})
-        st.download_button("Download this record", partial(qalog.to_csv, L["rows"]), f"answer_{L['rows'][0]['answer_id']}.csv", "text/csv", key=f"one_{key}", icon=":material/download:", on_click="ignore")
 
 
 for m in msgs:
