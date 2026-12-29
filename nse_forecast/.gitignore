@@ -15,5 +15,7 @@ data/company_words.json
 build/hdfc_files.py
 # your own diary entries and scores
 data/diary/
+# your questions to the assistant and its answers
+data/log/
 # the vector database, built from your files and the web
 data/vectors/

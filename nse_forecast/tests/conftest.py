@@ -9,6 +9,13 @@ def separate_diary(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def separate_log(tmp_path, monkeypatch):
+    """No test may write to the user's own question log."""
+    from core import qalog
+    monkeypatch.setattr(qalog, "DIR", tmp_path / "log")
+
+
+@pytest.fixture(autouse=True)
 def separate_vectors(tmp_path, monkeypatch):
     """No test may read or change the user's vector database, or need the embedding model. tests/test_vectors.py puts a stand-in for it."""
     from core import vectors

@@ -23,10 +23,13 @@ def models() -> list[str]:
     return sorted(size, key=size.get, reverse=True)
 
 
+def options(think: bool = False) -> dict: return OPTIONS | ({"num_predict": 3000} if think else {})      # reasoning counts towards the length
+
+
 def _chat(model: str, msgs: list, tools: list, on_text, until: float, think: bool = False) -> dict:
-    body = {"model": model, "messages": msgs, "tools": tools, "stream": True, "think": think, "keep_alive": "15m", "options": OPTIONS | ({"num_predict": 3000} if think else {})}      # reasoning counts towards the length
+    body = {"model": model, "messages": msgs, "tools": tools, "stream": True, "think": think, "keep_alive": "15m", "options": options(think)}
     req = urllib.request.Request(BASE + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    text, thought, calls, done = "", "", [], None
+    text, thought, calls, done, counts = "", "", [], None, []
     try:
         with urllib.request.urlopen(req, timeout=max(5, until - time.monotonic())) as r:
             for line in r:
@@ -42,14 +45,21 @@ def _chat(model: str, msgs: list, tools: list, on_text, until: float, think: boo
                     text += m["content"]
                     if "<" not in text[:12]: on_text(text)
                 if x.get("done"):
-                    done = x.get("done_reason") or "stop"
+                    done = x.get("done_reason") or "stop"; counts = _measured(x, done, thought)
     except urllib.error.HTTPError as e:
         raise QwenError(f"Ollama returned an error ({e.read()[:160].decode('utf-8', 'replace')})") from e
     except (OSError, ValueError) as e:
         raise QwenError("Qwen could not be reached or took too long") from e
     if done is None:
         raise QwenError("Qwen stopped before finishing its answer")
-    return {"text": re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip(), "calls": calls, "done": done, "thought": thought}
+    return {"text": re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip(), "calls": calls, "done": done, "thought": thought, "counts": counts}
+
+
+def _measured(x: dict, done: str, thought: str) -> list[tuple]:
+    """Ollama's own counts and times for one reply, as (what, value, unit)."""
+    s = lambda k: round(x[k] / 1e9, 3) if x.get(k) else None; n, sec = x.get("eval_count"), s("eval_duration")
+    return [r for r in (("Tokens read", x.get("prompt_eval_count"), "tokens"), ("Tokens written", n, "tokens"), ("Time to load the model", s("load_duration"), "seconds"), ("Time to read the passages", s("prompt_eval_duration"), "seconds"), ("Time to write", sec, "seconds"),
+                       ("Writing speed", round(n / sec, 1) if n and sec else None, "tokens a second"), ("Total time in Ollama", s("total_duration"), "seconds"), ("Why it stopped", {"stop": "It finished", "length": "It reached the length limit"}.get(done, done), ""), ("Its reasoning before the answer", thought, "")) if r[1]]
 
 
 def _unfounded(answer: str, seen: str) -> list[str]:

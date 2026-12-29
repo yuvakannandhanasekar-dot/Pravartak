@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib, json, os, re, threading, time, urllib.request
 from functools import lru_cache
 import pandas as pd
-from core import data, files, qwen
+from core import data, files, qwen, trace
 
 MODEL = "qwen3-embedding:0.6b"
 DIR = data.DATA / "vectors"
@@ -33,7 +33,8 @@ def embed(texts: list[str], timeout: float = 60) -> list[list[float]]:
 
 
 @lru_cache(256)
-def _question(q: str) -> tuple: return tuple(embed([ASK + q], 20)[0])
+def _question(q: str) -> tuple:
+    with trace.step("Turned the question into numbers") as s: v = tuple(embed([ASK + q], 20)[0]); s["note"] = f"{len(v):,} numbers, with {MODEL}"; return v
 
 
 def _claim(path: str):
@@ -121,10 +122,15 @@ def _quietly(t: str) -> None:
 
 
 def search_files(q: str, t: str, k: int = 8, skip=()) -> list[tuple[dict, float]]:
+    if not files.passages(t): return []
+    with trace.step("Searched your files by meaning") as s:
+        out = _nearest(q, t, k, skip); s["note"] = f"{t[:-3]}: {len(out)} passages, likeness {min(x for _, x in out):.2f} to {max(x for _, x in out):.2f}. Searched for: {q}" if out else f"{t[:-3]}: nothing, or the vector database could not be used"; return out
+
+
+def _nearest(q: str, t: str, k: int, skip) -> list[tuple[dict, float]]:
     """The passages of a company's files closest in meaning to a question, with a likeness from 0 to 1.
 
     `skip` holds the ids of added files to leave out. Files that were checked by hand get a head start, as in keyword search: otherwise thousands of passages from long reports crowd them out."""
-    if not files.passages(t): return []
     try:
         P, added, out = _passages(t), [d["id"] for d in files.documents(t)], []; read = [i for i in added if i not in skip]
         for rule, L, first in ([("$nin", added, FIRST)] if added else [(None, [], 0.0)]) + ([("$in", read, 0.0)] if read else []):

@@ -4,7 +4,7 @@ import json, re
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S, signals, web
+from core import company, data, events as E, files, knowledge as K, live, planner, rag, record, service as S, signals, trace, web
 
 MODEL = "claude-opus-5-6"
 SYSTEM = """You are the assistant inside a forecasting app for stocks listed on India's National Stock Exchange.
@@ -416,6 +416,8 @@ def ask(client, history: list[dict], today: str, on_step=lambda name, args: None
         cache_control={"type": "ephemeral"})
     last = None
     for last in runner:
+        for k, what in (("input_tokens", "Tokens read"), ("cache_read_input_tokens", "Tokens read from cache"), ("output_tokens", "Tokens written")):
+            if n := getattr(last.usage, k, None): trace.fact("Language model", what, n, "tokens")
         for b in last.content:
             if b.type == "tool_use":
                 on_step(b.name, b.input)

@@ -1,9 +1,9 @@
-import json, threading, uuid
+import datetime as dt, json, logging, threading, uuid
 import pandas as pd
 import streamlit as st
 import ui
 from functools import partial
-from core import agent, assistant as A, data, files, qwen, record, suggest, vectors, web
+from core import agent, assistant as A, data, files, machine, qalog, qwen, record, suggest, trace, vectors, web
 
 
 @st.cache_resource
@@ -58,6 +58,13 @@ with st.container(horizontal=True, vertical_alignment="center"):
         badge.badge(f"Qwen 3.5 {'is thinking longer, with' if think else 'uses only'} {only}" if model and reads else "Choose a source under Connection" if model else "Qwen is not running, so you see the passages only", icon=":material/check:" if model and reads else ":material/info:", color="green" if model and reads else "orange")
     elif client: badge.badge("Claude is answering, using this app's data", icon=":material/check:", color="green")
     else: badge.badge({"Claude": "No Claude access yet, so answers use this app's data"}.get(engine, "Answers by keyword from this app's data"), icon=":material/info:", color="orange")
+    with st.popover("Question log", icon=":material/table_view:"):
+        st.write("Every question and answer is saved to a CSV file on this computer, one detail per row: the work done, times, sources with their full text, memory, hardware and software. It opens in Excel.")
+        if n := qalog.size():
+            st.caption(f"Saved in data/log/assistant_log.csv ({n / 1e6:,.1f} MB). Clearing the chat does not remove it.")
+            st.download_button("Download the whole log", qalog.download, "assistant_log.csv", "text/csv", key="log_all", icon=":material/download:", on_click="ignore")
+            st.download_button(f"Download answers about {t[:-3]}", partial(qalog.download, t[:-3]), f"assistant_log_{t[:-3]}.csv", "text/csv", key="log_one", icon=":material/download:", on_click="ignore")
+        else: st.caption("Nothing is saved yet. Ask a question to start it.")
     if msgs and st.button("Clear chat", icon=":material/delete:", type="tertiary"):
         msgs.clear(); st.rerun()
 
@@ -73,6 +80,20 @@ def sources(r, key, show):
             st.download_button("Download details", json.dumps(r, ensure_ascii=False, indent=2), "answer_details.json", "application/json", key=f"meta_{key}", icon=":material/download:", on_click="ignore")
 
 
+def logged(L, key):
+    """How an answer was made: the main facts in a line, and every row that was saved to the log."""
+    v = {}
+    for r in L["rows"]: v.setdefault((r["section"], r["item"]), r)
+    say = lambda s, i, text: text.format(x["value"], x["unit"]) if (x := v.get((s, i))) else None
+    st.caption(" · ".join(x for x in (say("Summary", "Time taken", "{} {}"), say("Summary", "RAG pipeline used", "RAG pipeline: {}"), say("Summary", "Passages cited in the answer", "{} passages cited"), say("Language model", "Tokens written in all replies", "{} tokens written"),
+                                      say("Memory", "App memory after", "app memory {} {}"), say("Memory", "Graphics memory in use, highest seen", "graphics memory {} {}"), say("Hardware", "Graphics card for the AI models", "{}") or say("Hardware", "Processor", "{}")) if x))
+    with st.expander(f"Full record ({len(L['rows'])} rows)", icon=":material/table_view:"):
+        if not L["saved"]: st.warning("These rows are not in the log file yet, because another program such as Excel has it open. Close it there. They are added with your next question.")
+        names = list(dict.fromkeys(r["section"] for r in L["rows"])); pick = st.selectbox("Section", ["Everything", *names], index=1, key=f"sec_{key}")
+        st.dataframe(pd.DataFrame([{"Section": r["section"], "No.": r["number"], "Detail": r["item"], "Value": r["value"], "Unit": r["unit"]} for r in L["rows"] if pick in ("Everything", r["section"])]), hide_index=True, key=f"log_{key}", column_config={"Section": st.column_config.Column() if pick == "Everything" else None, "Value": st.column_config.TextColumn(width="large", help="Double-click to read all of it."), "No.": st.column_config.TextColumn(width="small")})
+        st.download_button("Download this record", partial(qalog.to_csv, L["rows"]), f"answer_{L['rows'][0]['answer_id']}.csv", "text/csv", key=f"one_{key}", icon=":material/download:", on_click="ignore")
+
+
 for m in msgs:
     with st.chat_message(m["role"]):
         if m.get("steps"):
@@ -82,6 +103,7 @@ for m in msgs:
         if m.get("by"):
             st.caption(f"Written by {m['by']}. Check important figures against {'the sources' if m.get('agent') else 'the other pages'}.")
         if m.get("agent"): sources(m["agent"], m["id"], m is msgs[-1])
+        if m.get("log"): logged(m["log"], m["id"])
         if s := m.get("download"):
             st.download_button(f"Download every day for {s[:-3]}", partial(record.csv, s), f"{s[:-3]}_daily_to_2026-10-30.csv", "text/csv", key=f"dl_{m['id']}", icon=":material/download:", on_click="ignore")
 
@@ -109,10 +131,10 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt.replace("$", "\\$"))
     with st.chat_message("assistant"):
-        steps, calls, note, used, by, got = [], [], "", None, None, None
+        steps, calls, note, used, by, got, before, asked_at, log = [], [], "", None, None, None, [], pd.Timestamp.now().tz_localize(dt.datetime.now().astimezone().tzinfo), None; wrote = None
         today = pd.Timestamp(ui.today())
         status, live = st.status(":shimmer[Working on it]", type="compact"), st.empty()
-        with status:
+        with status, machine.Watch() as watch, trace.recording() as work:
             ans = None
             hist = [{"role": m["role"], "content": m["content"]} for m in msgs]
             hist[-1]["content"] += f"\n(Stock selected in the app: {nm}, {t})"
@@ -127,8 +149,10 @@ if prompt:
                 if got["details"]["written_by"]: by = f"Qwen 3.5 ({model.split(':')[1]}{', thinking longer' if think else ''})"
             elif client:
                 import anthropic
+                before = [m["content"] for m in msgs[:-1] if m["role"] == "user"][-10:]
                 try:
-                    ans = A.ask(client, hist, str(today.date()), step)
+                    with trace.step("Claude answered, using the app's tools"): ans = A.ask(client, hist, str(today.date()), step)
+                    wrote = A.MODEL
                 except anthropic.AuthenticationError:
                     note = "The Claude API key was not accepted, so this is a basic answer."
                 except anthropic.RateLimitError:
@@ -138,10 +162,15 @@ if prompt:
                 except anthropic.APIConnectionError:
                     note = "Claude could not be reached, so this is a basic answer."
             if ans is None:
-                ans, used = A.offline(prompt, today, st.session_state.get("chat_stock", t))
+                with trace.step("Matched the question to the app's own data by rules"): ans, used = A.offline(prompt, today, st.session_state.get("chat_stock", t))
                 if used: st.session_state.chat_stock = used
                 if note: ans = f"*{note}*\n\n{ans}"
             status.update(label="Done", state="complete")
+        try:
+            R = qalog.rows(prompt, ans, asked_at, work, watch, engine="Claude" if wrote else engine if got else "App data", got=got, model=model if got else wrote, think=think, steps=steps, calls=calls, stock=used, selected=t, before=before, start="30 Oct 2026" if files.has(t) else st.session_state.get("anchor", "Latest price"))
+            log = {"rows": R, "saved": qalog.save(R)}
+        except Exception:      # the answer is worth more than its record
+            logging.getLogger(__name__).exception("The answer could not be added to the question log"); st.toast("This answer could not be saved to the question log.", icon=":material/error:")
         live.markdown(ans.replace("$", "\\$"))
-    msgs.append({"id": uuid.uuid4().hex, "role": "assistant", "content": ans, "steps": steps, "by": by, "agent": got, "about": f"{got['details']['companies'][0]['symbol']}.NS" if got and got["details"]["companies"] else used, "download": None if got else A.download_ticker(ans, used, calls)})
+    msgs.append({"id": uuid.uuid4().hex, "role": "assistant", "content": ans, "steps": steps, "by": by, "agent": got, "log": log, "about": f"{got['details']['companies'][0]['symbol']}.NS" if got and got["details"]["companies"] else used, "download": None if got else A.download_ticker(ans, used, calls)})
     st.rerun()

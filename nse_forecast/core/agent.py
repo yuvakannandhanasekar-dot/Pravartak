@@ -13,7 +13,7 @@ from __future__ import annotations
 import math, re, time
 from collections import Counter
 import pandas as pd
-from core import assistant as A, data, files, pages, qwen, rag, record, vectors, web
+from core import assistant as A, data, files, pages, qwen, rag, record, trace, vectors, web
 
 ABOUT = "I only answer questions about companies listed on the NSE, using the files you added on the *Company files* page and this app's own pages."
 FORECAST = "*App pages* is switched off under *Connection*, so I can't see this app's forecasts. Turn it on, or open the *Forecast* and *Profit planner* pages. I can still tell you what your files say, for example a broker's target."
@@ -109,7 +109,8 @@ def _file_passages(q: str, t: str, w: list[str], k: int, kin: bool = False) -> l
             if s >= NEAR: near.append(make(p | {"text": _rows(p, q)}, _like(s)))
     out = []
     if files.passages(t):
-        for p in files.search(q, k, t, group):
+        with trace.step("Searched your files by keyword") as z: found = files.search(q, k, t, group); z["note"] = f"{t[:-3]}: {len(found)} passages. Searched for: {q}"
+        for p in found:
             if p["file"] in other and near: continue
             c = Counter(rag._norm(p["title"] + " " + p["text"])); s = sum(rag._hit(x, c) > 0 for x in w) / len(w) if w else .4
             if s >= .5 or not w: out.append(make(p, round(.3 + .7 * s, 3)))
@@ -198,9 +199,9 @@ def retrieve(q: str, tickers: list[str], today: pd.Timestamp, use_files: bool = 
         if use_web and not (F and files.direct(q, t)):      # a page or a summary of a file needs nothing else
             dates = [(pd.Timestamp(d), u) for d, u in record.dates(q, today, past=True) if d <= today]
             dates += [(pd.Timestamp(int(y), 1, 1), "year") for y in re.findall(r"\b(?:in|during|for|of|year)\s+((?:19|20)\d\d)\b", q) if int(y) <= today.year] if not dates else []
-            L, bad = web.about(t, [x for x in w if x.isalpha()], dates, until) if t else web.market([x for x in w if x.isalpha()])
+            with trace.step("Read stock sources on the web") as z: L, bad = web.about(t, [x for x in w if x.isalpha()], dates, until) if t else web.market([x for x in w if x.isalpha()]); z["note"] = f"{len(L)} items"
             read["web_items_read"] += len(L); read["sources_unavailable"] += [b for b in bad if b not in read["sources_unavailable"]]
-            L, like = _stored(q, t, L, bad, until)
+            with trace.step("Stored the web items and searched them by meaning") as z: L, like = _stored(q, t, L, bad, until); z["note"] = f"{len(L)} items"
             asks = lambda p: p | {"symbol": t, "page": None, "score": _score(p, w, q, now, like.get(_same(p), 0.0)), "how": "meaning and keyword" if like else "keyword"}; W = sorted((asks(p) for p in L), key=lambda p: -p["score"])
             facts = [p for p in W if p["kind"] != "news" and p["score"] >= .4][:4]; news = [p for p in W if p["kind"] == "news" and p["score"] >= (.35 if w else .5)][:5 if t else 8]
             W = facts + news
@@ -291,7 +292,9 @@ def _newest() -> str | None:
 def ask(model: str | None, question: str, selected: str | None = None, before: list[str] = [], today=None, on_step=lambda s: None, use_files: bool = True, use_web: bool | None = None, think: bool = False, use_pages: bool = True, latest: bool = True) -> dict:
     """Answers one question. `latest` starts forecasts from the latest price, as in the sidebar. Returns {"answer", "sources", "details"}. `before` holds the user's earlier questions only, never earlier answers. The web is read only if `use_web`, or web.ON when that is not given."""
     use_web = web.ON if use_web is None else use_web; began = time.monotonic(); today = pd.Timestamp(today or pd.Timestamp.today()).normalize(); q = re.sub(r"\s+", " ", question).strip()[:1000]
-    kind, tickers = scope(q, selected, before); full, wanted, named = app_pages(q, selected, before, today) if use_pages else (q, [], [])
+    with trace.step("Worked out what the question is about") as z:
+        kind, tickers = scope(q, selected, before); full, wanted, named = app_pages(q, selected, before, today) if use_pages else (q, [], [])
+        z["note"] = f"Kind: {kind}. Stocks: {', '.join(t[:-3] for t in named or tickers) or 'none'}. App pages needed: {', '.join(wanted) or 'none'}" + (f". Read as: {full}" if full != q else "")
     if wanted: kind, tickers = "stock", named or ([] if set(wanted) <= {"stocks", "accuracy", "diary", "topic"} else [selected] if selected else [])
     if use_files and UPLOADED.search(q) and not wanted and (kind == "no" or tickers == [selected] and not files.passages(selected)) and not A._said(q, A._named(q, everyone=True)) and (n := _newest()): kind, tickers = "stock", [n]      # "the file I uploaded", with a stock open that has none
     def done(answer, P=(), status="answered", read=None, cited=()):
@@ -304,24 +307,31 @@ def ask(model: str | None, question: str, selected: str | None = None, before: l
     who = ", ".join(t[:-3] for t in tickers) or "the market"
     mine, P, read = [], [], {"files_searched": 0, "web_items_read": 0, "sources_unavailable": []}
     if wanted:
-        on_step("Working it out with " + ", ".join(NAMES[w] for w in wanted)); mine = pages.find(full, wanted, named, selected, today, latest)
+        on_step("Working it out with " + ", ".join(NAMES[w] for w in wanted))
+        with trace.step("Calculated with the app's pages") as z: mine = pages.find(full, wanted, named, selected, today, latest); z["note"] = f"{len(mine)} passages from: {', '.join(wanted)}"
     if not wanted or pages.ALSO.search(q) or wanted == ["events"] and re.search(r"\bwhy\b|\breasons?\b", q, re.I):
         if use_files and tickers: on_step(f"Searching your files on {who}")
         if use_web: on_step(f"Reading stock sources on the web about {who}")
-        P, read = retrieve(q, tickers, today, use_files, use_web)
+        with trace.step("Found and ranked passages") as z: P, read = retrieve(q, tickers, today, use_files, use_web); z["note"] = f"{len(P)} passages kept"
         if use_files and tickers and not wanted and RISKS.search(q) and not any(files._cited(q, t)[0] or files.direct(q, t) for t in tickers):      # reports speak of "deterioration" or "volatility" more often than of "main risks"
-            more, _ = _alongside(q, [], tickers, today); have = {(p["title"], p["page"]) for p in more}; P = more + [p for p in P if (p["title"], p["page"]) not in have][:4]
+            with trace.step("Looked for risks and penalties in your files") as z: more, _ = _alongside(q, [], tickers, today); z["note"] = f"{len(more)} passages kept"
+            have = {(p["title"], p["page"]) for p in more}; P = more + [p for p in P if (p["title"], p["page"]) not in have][:4]
     elif use_files and tickers:      # an app page answers this, and the user's files may have something to add
-        on_step(f"Searching your files on {who}"); P, read = _alongside(q, wanted, tickers, today)
+        on_step(f"Searching your files on {who}")
+        with trace.step("Looked in your files for something to add") as z: P, read = _alongside(q, wanted, tickers, today); z["note"] = f"{len(P)} passages kept"
     P = mine + P[:6 if mine else None]
     if not P: return done(nothing(use_files, use_web, use_pages) + (f" These sources could not be read just now: {', '.join(read['sources_unavailable'])}." if read["sources_unavailable"] else ""), status="nothing found", read=read)
     if not model: return done("Qwen is not running, so these are the passages it would have used.", P, "passages only", read)
     on_step(f"Qwen is answering from {len(P)} passages"); prompt = _prompt(q if full == q else f"{q} (this follows on, so it means: {full})", P, tickers, today, before); msgs = [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]; until = time.monotonic() + (qwen.THINK_LIMIT if think else qwen.LIMIT)
+    trace.fact("Language model", "Instructions it was given", RULES); trace.fact("Language model", "Question and passages it was given", prompt); trace.fact("Language model", "Length of the question and passages", len(prompt), "characters")
     for last in (False, True):
-        try: r = qwen._chat(model, msgs, [], lambda s: None, until, think)      # no tools, and nothing is shown before it has been checked
+        try:      # no tools, and nothing is shown before it has been checked
+            with trace.step("Qwen wrote a second answer" if last else "Qwen wrote an answer") as z: r = qwen._chat(model, msgs, [], lambda s: None, until, think); z["note"] = r["text"].strip()
+            for x in r.get("counts", ()): trace.fact("Language model", *x)
         except qwen.QwenError as e: return done(f"{e}. These are the passages it was given.", P, "passages only", read)
         text = r["text"].strip()
         if "NOT_FOUND" in text: return done(nothing(use_files, use_web, use_pages), P, "nothing found", read)
-        if not (why := _problem(text, P, prompt)): return done(text + ("\n\n(The answer was cut off at the length limit.)" if r["done"] == "length" else ""), P, "answered", read, set(_numbers(text)))
+        with trace.step("Checked the figures and source numbers") as z: why = _problem(text, P, prompt); z["note"] = why or "Every figure and source number is in the passages"
+        if not why: return done(text + ("\n\n(The answer was cut off at the length limit.)" if r["done"] == "length" else ""), P, "answered", read, set(_numbers(text)))
         msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": why}]
     return done("Qwen's answer could not be matched to the sources, so it is not shown. These are the passages it was given.", P, "passages only", read)

@@ -130,7 +130,7 @@ def test_the_page_shows_the_answer_with_its_sources(net, monkeypatch):
     assert list(sources.options) == ["My files", "Web", "App pages"] and sources.value == ["My files", "App pages"] and not any("news" in str(o) for p in a.get("button_group") for o in p.options if p.label == "Try asking")
     sources.set_value(["My files", "Web", "App pages"]).run(); a.chat_input[0].set_value("price of suzlon").run()
     assert not a.exception, [e.message for e in a.exception]
-    m = a.chat_message[1]; assert "₹31.00 [1]" in " ".join(x.value for x in m.markdown) and "Qwen 3.5 (9b)" in " ".join(c.value for c in m.caption) and len(m.dataframe) == 1 and "Yahoo Finance" in m.dataframe[0].value.to_string() and any("details" in b.label for b in a.get("download_button"))
+    m = a.chat_message[1]; assert "₹31.00 [1]" in " ".join(x.value for x in m.markdown) and "Qwen 3.5 (9b)" in " ".join(c.value for c in m.caption) and len(m.dataframe) == 2 and "Yahoo Finance" in m.dataframe[0].value.to_string() and any("details" in b.label for b in a.get("download_button"))
     st.cache_data.clear()
 
 

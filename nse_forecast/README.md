@@ -29,6 +29,8 @@ The Assistant page has three modes, chosen under Connection.
 
 After every answer the page offers up to four questions to ask next (`core/suggest.py`). They are chosen by rules from the last question, the stock and the sources switched on, not by the AI model, and none that was already asked is offered again.
 
+Every question and answer, in all three modes, is added to `data/log/assistant_log.csv` (`core/qalog.py`), one detail per row: the answer, whether the RAG pipeline was used and why, each step with its time, every source with its full text, the exact text given to Qwen, token counts, memory, hardware and software. `core/trace.py` times the steps and `core/machine.py` reads the computer. Each answer shows the same record, and Question log on the page downloads the file, whole or for one stock. The log holds your questions and text from your files, so it is outside git, and it never leaves this computer. If Excel has the file open, new rows wait in `waiting.csv` and go in with the next answer. The file grows until you delete it.
+
 **Claude** and **App data** use the app's own data and forecasts. App data has no AI: it matches questions to the topics in `core/knowledge.py`, and says so when it has no answer. For Claude, sign in before starting the app:
 
 ```
